@@ -49,6 +49,13 @@
       crouchLight: ["crouchMedium", "ender"],
       crouchMedium: ["ender"],
     },
+    // ゲンマ（4ボタン）：闇爪 → 影手 → 闇柱（極は縛って叩きつける）。影手は遠くから当たるので、そこから締める
+    genma4: {
+      standLight: ["medium", "ender"],
+      standMedium: ["ender"],
+      crouchLight: ["crouchMedium", "ender"],
+      crouchMedium: ["ender"],
+    },
     kagetsu: {
       standLight: ["heavy", "special"], // 柄打ち → 大振り斬り → 飛刃
       standHeavy: ["special"], // 大振り斬り → 飛刃（隙が少ないので、ガードされても出す）
@@ -104,6 +111,13 @@
       near: { grabLight: 16, grabMedium: 10, throw: 14, light: 16, crouchLight: 14, medium: 6, stompHeavy: 3, back: 6, wait: 10 },
       mid: { forward: 22, dash: 18, light: 12, crouchMedium: 10, heavy: 8, rushLight: 8, rushHeavy: 4, stompLight: 5, grabHeavy: 4, jump: 6, wait: 8 },
       far: { forward: 34, dash: 30, rushLight: 8, stompLight: 4, jump: 10, wait: 14 },
+    },
+    // ゲンマ（4ボタン）：離れて異空間弾と呪縛陣（足元の罠）を置き、近づかれたら影渡りで後ろへ回るかワープで離れる。
+    //   闇柱は近くの対空と切り返し。跳んだら浮いて空中から撃つ
+    genma4: {
+      near: { light: 25, crouchLight: 20, throw: 20, crouchMedium: 8, pillarLight: 3, walkMedium: 2, back: 10, wait: 12 },
+      mid: { medium: 16, crouchMedium: 18, orbLight: 8, trapMedium: 4, walkLight: 2, forward: 16, backdash: 6, jumpUp: 2, wait: 12 },
+      far: { orbMedium: 12, orbHeavy: 10, trapHeavy: 4, forward: 30, dash: 10, jumpUp: 4, wait: 10 },
     },
     kagetsu: {
       near: { light: 30, crouchLight: 20, throw: 20, crouchHeavy: 10, back: 12, wait: 8 },
@@ -180,6 +194,17 @@
       antiAirWhen: (dist, o) => o.vy > -6 * S,
       antiAirPick: (dist) => (dist < 110 ? "liftLight" : "liftMedium"),
     },
+  };
+  PROFILE4.genma4 = {
+    enders: { pillarHeavy: 50, pillarMedium: 30, walkMedium: 20 },
+    swapEnder: "walkMedium",
+    airFinish: { pillarLight: 50, orbLight: 50 },
+    antiAir: { far: "pillarMedium", strong: "pillarHeavy", fast: "pillarLight" },
+    airPlans: { orbLight: 25, orbMedium: 20, orbHeavy: 15, walkLight: 15, walkHeavy: 10, pillarMedium: 15 },
+    airAntiAir: "orbLight",
+    dodge: "walkMedium",
+    // 空中：弾は離れているとき、空渡り（前）は遠いとき、空渡り（真上）と影落としは近いとき
+    airReady: (plan, d) => (/^orb/.test(plan) ? d > 90 && d < 340 : plan === "walkLight" ? d > 180 : /^walk/.test(plan) ? d < 160 : d > 60 && d < 200),
   };
   const profile4 = (id) => PROFILE4[id] || PROFILE4.soma;
   const ANTI_AIR_RANGE = 130; // 跳んできた相手がこれより近づいたら対空技を出す（ピクセル、横の距離）
@@ -1086,6 +1111,8 @@
         cpu.thinkTimer = 50;
         return finish(cpu, BUTTON.JUMP | back);
       default:
+        // 4ボタンのキャラの必殺技（種類＋強さ。ゲンマの orbLight・walkMedium・trapHeavy など）
+        if (/^[a-z]+(Light|Medium|Heavy)$/.test(plan) && CHARACTERS[me.charId].buttons === 4) return finish(cpu, buttonFor(plan, forward, back, me.charId));
         return finish(cpu, 0);
     }
   }

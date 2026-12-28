@@ -51,6 +51,16 @@
       stompHit: { label: "四股踏み・小を当てた", move: "stompLight", gap: 110, act: "sbLight" },
     },
   };
+  ADV_BY.genma4 = {
+    lightBlock: { label: "闇爪をガードさせた", move: "standLight", block: "stand", gap: 60, act: "nLight" },
+    lowBlock: { label: "影這いをガードさせた", move: "crouchLight", block: "crouch", gap: 60, act: "cLight" },
+    mediumBlock: { label: "影手をガードさせた", move: "standMedium", block: "stand", gap: 80, act: "nMedium" },
+    jumpBlock: { label: "落とし爪をガードさせた", move: "airHeavy", block: "stand", gap: 150, act: "nHeavy", jump: 24 },
+    lightHit: { label: "闇爪を当てて止めた", move: "standLight", gap: 60, act: "nLight" },
+    lowHit: { label: "影這いを当てて止めた", move: "crouchLight", gap: 60, act: "cLight" },
+    mediumHit: { label: "影手を当てて止めた", move: "standMedium", gap: 80, act: "nMedium" },
+    walkHit: { label: "影渡り・前を当てた", move: "walkLight", gap: 200, act: "sfLight" },
+  };
   const advantagesOf = (char) => ADV_BY[char] || ADVANTAGES;
   const GAPS = [56, 72, 90, 112, 140, 175]; // 起き上がりのとき、どの距離で待つか
 

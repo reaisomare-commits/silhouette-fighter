@@ -26,10 +26,12 @@
     hard: { routes: { easy: 15, good: 85 }, gauge: 60, go: 85, setplay: 90, sharp: 90, slip: 4, shadow: 75 },
   };
 
-  const STARTER = { standLight: "light", crouchLight: "low", standMedium: "medium", crouchMedium: "lowMedium", standHeavy: "heavy", crouchHeavy: "sweep", feintHeavy: "overhead", airHeavy: "jumpin", riseLight: "antiAir", throw: "throw", grabLight: "grab", grabMedium: "grab", grabHeavy: "grab", stompHeavy: "stomp", liftLight: "antiAir", liftMedium: "antiAir", liftHeavy: "antiAir" };
+  const STARTER = { standLight: "light", crouchLight: "low", standMedium: "medium", crouchMedium: "lowMedium", standHeavy: "heavy", crouchHeavy: "sweep", feintHeavy: "overhead", airHeavy: "jumpin", riseLight: "antiAir", throw: "throw", grabLight: "grab", grabMedium: "grab", grabHeavy: "grab", stompHeavy: "stomp", trapLight: "trap", liftLight: "antiAir", liftMedium: "antiAir", liftHeavy: "antiAir" };
   // 自分の技が触れたあとの場面（setplay.js の ADVANTAGES）。[ガードされた, 当たった]
   const AFTER = { standLight: ["lightBlock", "lightHit"], crouchLight: ["lowBlock", "lowHit"], standMedium: ["mediumBlock", "mediumHit"], crouchMedium: ["mediumBlock", "mediumHit"], rushLight: ["stabBlock", "stabHit"], airHeavy: ["jumpBlock", null], standHeavy: [null, "heavyHit"], feintHeavy: [null, "overheadHit"], feintLight: [null, "lowKickHit"] };
-  const AFTER_BY = { gou4: { standLight: ["lightBlock", "lightHit"], crouchLight: ["lowBlock", "lowHit"], standMedium: ["mediumBlock", "mediumHit"], airHeavy: ["jumpBlock", null], standHeavy: [null, "heavyHit"], rushHeavy: [null, "rushHit"], stompLight: [null, "stompHit"] } };
+  const AFTER_BY = {
+    genma4: { standLight: ["lightBlock", "lightHit"], crouchLight: ["lowBlock", "lowHit"], standMedium: ["mediumBlock", "mediumHit"], crouchMedium: ["mediumBlock", "mediumHit"], airHeavy: ["jumpBlock", null], walkLight: [null, "walkHit"] },
+    gou4: { standLight: ["lightBlock", "lightHit"], crouchLight: ["lowBlock", "lowHit"], standMedium: ["mediumBlock", "mediumHit"], airHeavy: ["jumpBlock", null], standHeavy: [null, "heavyHit"], rushHeavy: [null, "rushHit"], stompLight: [null, "stompHit"] } };
 
   const chance = (cpu, p) => SF.rng.nextInt(cpu.rng, 100) < p;
   function pickBy(cpu, list, weight) {

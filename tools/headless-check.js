@@ -2876,7 +2876,9 @@ require("../src/core/autobattle.js");
         // 位置が入れ替わる技（ソウマの踏雷肘・転）ですれ違っている間は重なってよい（動き終わったら重ならない）
         // 影潜りで重なったまま攻撃を受けたときは、止まっている間（ヒットストップ）だけ重なっていて、動き出したら離れる
         if (!stopped) dived = divedBefore && st.hitstop > 0;
-        const crossing = !!(a.glide || b.glide) || dived;
+        // 消えている間（ゲンマの影渡りなど）は相手をすり抜ける
+        const gone = (f) => { const m = f.move && CH[f.charId].moves[f.move]; return !!(m && m.teleport && f.moveFrame > m.teleport.mark && f.moveFrame <= m.teleport.at); };
+        const crossing = !!(a.glide || b.glide) || dived || gone(a) || gone(b);
         if (!crossing && a.onGround && b.onGround && !noPush.has(a.pose) && !noPush.has(b.pose)) assert.ok(Math.abs(a.x - b.x) >= gap(a.charId, b.charId) - S, `本人どうしが重なった: ${where()}`);
         for (let k = 0; k < 2; k++) {
           const c = st.fighters[k].clone;
@@ -4207,6 +4209,176 @@ require("../src/core/autobattle.js");
     for (const name of ["岩落とし", "つかみ上げ・速", "ベアハッグ", "ぶちかまし・堅"]) assert.ok(used.has(name), `CPUのゴウが ${name} を使わない`);
   }
   console.log("OK ゴウ: 必殺技4方向×弱中強、岩落とし（ガード中も掴む・のけぞりは掴めない）、四股踏み（地震・ガード不能）、つかみ上げ・空岩落とし、踏ん張り、硬直が切れた直後は岩落としで掴めない、四股踏み・大は跳べば逃げられる、張り手→頭突き→運、大地落とし（連続技の締め）、金剛（投げが伸びる・抜けられない・バーストを封じる）、CPU");
+}
+
+// ゲンマ（4ボタンで作り直した版）：技の出し分け、影渡り（消えて前・裏・真上）、闇柱・極の縛り、呪縛陣、浮遊中の連続攻撃、空渡り・影落とし、冥府球、百鬼門、CPU
+{
+  const B = SF.input.BUTTON;
+  const CH = SF.characters.CHARACTERS;
+  const R = B.RIGHT;
+  const at = (gx, sx) => {
+    const st = newGame(1, ["genma4", "soma"]);
+    st.fighters[0].x = gx * S;
+    st.fighters[1].x = sx * S;
+    return st;
+  };
+  const run = (st, frames, p1, p2 = () => 0, each) => {
+    const seen = [];
+    for (let i = 0; i < frames; i++) {
+      SF.game.step(st, [p1(i), p2(i)]);
+      const m = st.fighters[0].move;
+      if (m && seen[seen.length - 1] !== m) seen.push(m);
+      if (each) each(i, st);
+    }
+    return seen;
+  };
+  const once = (map) => (i) => map[i] || 0;
+  const G = CH.genma4;
+  assert.strictEqual(G.health, 800);
+
+  // 方向と強さで出る必殺技
+  for (const [dir, type] of [[0, "orb"], [R, "walk"], [B.DOWN, "pillar"], [B.LEFT, "trap"]]) {
+    for (const [b, power] of [[B.LIGHT, "Light"], [B.MEDIUM, "Medium"], [B.HEAVY, "Heavy"]]) {
+      assert.deepStrictEqual(run(at(300, 600), 3, once({ 0: B.SPECIAL | dir | b })), [type + power], `${type + power} が出ない`);
+    }
+  }
+
+  // 影渡り：消えている間は攻撃が当たらず、弱は相手の前、中は相手の裏（向きが変わる）、強は真上から落ちる
+  {
+    const front = at(300, 600);
+    let gone = 0;
+    run(front, 70, once({ 0: B.SPECIAL | R | B.LIGHT }), () => 0, (i, s) => (gone += SF.game.hurtbox(s.fighters[0]) ? 0 : 1));
+    assert.ok(gone > 0, "影渡りの途中で消えていない（やられる範囲が残っている）");
+    assert.ok(front.fighters[0].x < front.fighters[1].x && front.fighters[0].x > 400 * S, "影渡り・前で相手の前に現れない");
+    assert.strictEqual(front.fighters[1].health, 1000 - G.moves.walkLight.damage, "影渡り・前が当たらない");
+    const back = at(300, 600);
+    run(back, 70, once({ 0: B.SPECIAL | R | B.MEDIUM }));
+    assert.ok(back.fighters[0].x > back.fighters[1].x, "影渡り・裏で相手の裏に現れない");
+    assert.strictEqual(back.fighters[1].health, 1000 - G.moves.walkMedium.damage, "影渡り・裏が当たらない");
+    const sky = at(300, 600);
+    let high = 0;
+    run(sky, 90, once({ 0: B.SPECIAL | R | B.HEAVY }), () => 0, (i, s) => (high = Math.max(high, (SF.constants.GROUND_Y * S - s.fighters[0].y) / S)));
+    assert.ok(high > 150, `影渡り・天で真上に現れない（${high}）`);
+    assert.strictEqual(sky.fighters[1].health, 1000 - G.moves.walkHeavy.damage, "影渡り・天が当たらない");
+    const guarded = at(300, 600);
+    run(guarded, 90, once({ 0: B.SPECIAL | R | B.HEAVY }), () => B.RIGHT | B.DOWN);
+    assert.strictEqual(guarded.fighters[1].health, 1000 - G.moves.walkHeavy.damage, "影渡り・天（中段）をしゃがみガードできてしまう");
+  }
+
+  // 闇柱・極：当てた相手を縛って持ち上げ、叩きつけてダウン。出だしは無敵
+  {
+    const st = at(300, 370);
+    let held = 0;
+    let top = 0;
+    let downed = false;
+    run(st, 120, once({ 0: B.MEDIUM, 12: B.SPECIAL | B.DOWN | B.HEAVY }), () => 0, (i, s) => {
+      const d = s.fighters[1];
+      if (d.hold) held++;
+      if (d.pose === SF.game.POSE.DOWN) downed = true;
+      top = Math.max(top, (SF.constants.GROUND_Y * S - d.y) / S);
+    });
+    assert.ok(held > 10 && top > 30, `闇柱・極で相手を縛って持ち上げない（${held}F・${top}）`);
+    assert.ok(downed, "闇柱・極のあと相手がダウンしない");
+    assert.ok(1000 - st.fighters[1].health > G.moves.pillarHeavy.damage, "影手から闇柱・極がつながらない");
+    // 出だし無敵：相手の中と同時に出しても負けない
+    const rev = at(300, 370);
+    run(rev, 40, once({ 0: B.SPECIAL | B.DOWN | B.LIGHT }), once({ 0: B.MEDIUM }));
+    assert.strictEqual(rev.fighters[0].health, 800, "闇柱・速の出だしに攻撃が当たった");
+  }
+
+  // 呪縛陣：地面に罠を置き、踏んだ地上の相手を縛る。罠は1つまで、時間で消える。跳んでいる相手には当たらない
+  {
+    const st = at(200, 900);
+    run(st, 40, once({ 0: B.SPECIAL | B.LEFT | B.MEDIUM }));
+    const traps = () => st.projectiles.filter((p) => p.trap);
+    assert.strictEqual(traps().length, 1, "呪縛陣が置かれない");
+    run(st, 30, once({ 0: B.SPECIAL | B.LEFT | B.HEAVY }));
+    assert.strictEqual(traps().length, 1, "呪縛陣が2つ置けてしまう");
+    run(st, 200, () => 0);
+    assert.strictEqual(traps().length, 0, "呪縛陣が時間で消えない");
+    const step = at(300, 520);
+    run(step, 30, once({ 0: B.SPECIAL | B.LEFT | B.MEDIUM }));
+    let bound = 0;
+    run(step, 80, () => 0, () => B.LEFT, (i, s) => (bound = Math.max(bound, s.fighters[1].pose === SF.game.POSE.HIT ? s.fighters[1].stun : 0)));
+    assert.ok(bound >= 30, `踏んだ相手が縛られない（${bound}）`);
+    assert.strictEqual(step.fighters[1].health, 1000 - G.moves.trapMedium.damage, "呪縛陣のダメージが違う");
+    const air = at(300, 450);
+    run(air, 30, once({ 0: B.SPECIAL | B.LEFT | B.MEDIUM }), once({ 5: B.JUMP }));
+    assert.ok(!air.fighters[1].onGround && air.fighters[1].health === 1000 && air.projectiles.some((p) => p.trap), "跳んでいる相手に呪縛陣が当たった");
+    run(air, 40, () => 0);
+    assert.strictEqual(air.fighters[1].health, 1000 - G.moves.trapMedium.damage, "罠の上に着地した相手が縛られない");
+  }
+
+  // 浮遊：浮いている間は空中攻撃を何度でも出せる。ジャンプのときは1回
+  {
+    const fl = at(300, 800);
+    const seen = [];
+    run(fl, 90, (i) => B.JUMP | (i > 20 && i % 9 === 0 ? B.LIGHT : 0), () => 0, (i, s) => {
+      const f = s.fighters[0];
+      if (f.move === "airLight" && f.moveFrame === 1) seen.push(i);
+    });
+    assert.ok(seen.length >= 3, `浮いている間に空中攻撃が何度も出ない（${seen.length}回）`);
+    const jp = at(300, 800);
+    const once2 = [];
+    run(jp, 60, (i) => (i < 2 ? B.JUMP : 0) | (i > 4 && i % 6 === 0 ? B.LIGHT : 0), () => 0, (i, s) => {
+      const f = s.fighters[0];
+      if (f.move === "airLight" && f.moveFrame === 1) once2.push(i);
+    });
+    assert.ok(once2.length <= 2, `浮かないジャンプで空中攻撃が何度も出た（${once2.length}回）`);
+  }
+
+  // 空渡り・影落とし：空中で消えて、前・上・相手の真上・地面へ現れる
+  {
+    const move = (b, d) => {
+      const st = at(300, 700);
+      let start = null;
+      run(st, 40, (i) => (i < 2 ? B.JUMP : 0) | (i === 10 ? B.SPECIAL | d | b : 0), () => 0, (i, s) => {
+        if (i === 10) start = { x: s.fighters[0].x / S, y: s.fighters[0].y / S };
+      });
+      return { st, start, f: st.fighters[0] };
+    };
+    const fw = move(B.LIGHT, R);
+    assert.ok(fw.f.x / S > fw.start.x + 100, "空渡り・前で前へ現れない");
+    const drop = move(B.LIGHT, B.DOWN);
+    assert.ok(drop.f.onGround, "影落としで地面に現れない");
+  }
+
+  // 冥府球（1ゲージ）は出だし無敵で何回も当たる。百鬼門（3ゲージ）はゲンマがダウンしていても門から球が出続ける
+  {
+    const s1 = at(300, 450);
+    s1.fighters[0].gauge = 3 * SF.game.GAUGE_FULL;
+    run(s1, 200, once({ 0: B.SUPER1 }));
+    assert.ok(1000 - s1.fighters[1].health > 150, "冥府球のダメージが少ない");
+    const g = at(300, 600);
+    g.fighters[0].gauge = 3 * SF.game.GAUGE_FULL;
+    let orbs = 0;
+    let downOrbs = 0;
+    const ids = new Set();
+    run(g, 560, once({ 0: B.SUPER3 }), () => 0, (i, s) => {
+      for (const p of s.projectiles) {
+        if (!p.gate || ids.has(p)) continue;
+        ids.add(p);
+        orbs++;
+        if (s.fighters[0].pose === SF.game.POSE.DOWN) downOrbs++;
+      }
+      if (i === 90) Object.assign(s.fighters[0], { pose: SF.game.POSE.DOWN, downTimer: 120, downFrame: 0, move: null });
+    });
+    assert.ok(orbs >= 5, `百鬼門で球が少ない（${orbs}）`);
+    assert.ok(downOrbs >= 1, "ゲンマがダウンしている間に百鬼門の球が出ない");
+    assert.ok(1000 - g.fighters[1].health >= 120, `百鬼門のダメージが少ない（${1000 - g.fighters[1].health}）`);
+    assert.strictEqual(g.fighters[0].gates, null, "百鬼門が終わらない");
+  }
+
+  // CPU：つよいゲンマがソウマとの試合を最後まで戦い、必殺技・投げを使う
+  {
+    const sum = SF.autobattle.createSummary();
+    for (const m of SF.autobattle.schedule({ chars: ["genma4", "soma"], levels: [2, 2], matches: 6, seed: 3, swap: true })) SF.autobattle.addMatch(sum, SF.autobattle.runMatch(m.seed, m.chars, m.levels));
+    const used = new Set();
+    for (const t of SF.autobattle.tables(sum)) if (/ゲンマ/.test(t.title)) for (const r of t.rows) if (Number(r[2]) > 0) used.add(r[0]);
+    assert.ok(SF.comboData.genma4 && SF.setplayData.genma4, "CPU用のデータにゲンマがない");
+    for (const name of ["異空間弾", "闇柱・速", "闇引き"]) assert.ok(used.has(name), `CPUのゲンマが ${name} を使わない（${[...used].join("・")}）`);
+  }
+  console.log("OK ゲンマ: 必殺技4方向×弱中強、影渡り（消える・前・裏・真上の中段）、闇柱・極（縛って叩きつける・無敵）、呪縛陣（1つまで・時間で消える・地上だけ縛る）、浮遊中の連続攻撃、空渡り・影落とし、冥府球、百鬼門（ダウン中も球が出る）、CPU");
 }
 
 // 2. 速さ：60秒の試合を100回ぶん、画面なしで進める

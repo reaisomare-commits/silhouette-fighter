@@ -7,8 +7,8 @@
   const { CHARACTERS, BATTLE } = SF.characters;
 
   // 差し色：カゲツは刃が青、リンは鉢巻が赤。同じキャラ同士のときは右側を別の色にする
-  const ACCENT = { soma: "#2fd6c0", kagetsu: "#4da6ff", rin: "#ff4d4d", genma: "#b25cff", gou: "#ff8c2a", gou4: "#ff8c2a", mukuro: "#9ad84a", kage: "#b9b4d6" };
-  const ACCENT_MIRROR = { soma: "#ffb03a", kagetsu: "#5cff8a", rin: "#ffd24d", genma: "#ff7ad9", gou: "#5fe0d0", gou4: "#5fe0d0", mukuro: "#e0d24a", kage: "#f4f4f8" };
+  const ACCENT = { soma: "#2fd6c0", kagetsu: "#4da6ff", rin: "#ff4d4d", genma: "#b25cff", genma4: "#b25cff", gou: "#ff8c2a", gou4: "#ff8c2a", mukuro: "#9ad84a", kage: "#b9b4d6" };
+  const ACCENT_MIRROR = { soma: "#ffb03a", kagetsu: "#5cff8a", rin: "#ffd24d", genma: "#ff7ad9", genma4: "#ff7ad9", gou: "#5fe0d0", gou4: "#5fe0d0", mukuro: "#e0d24a", kage: "#f4f4f8" };
   // カゲ（隠しキャラ）の体の色：差し色はなく、完全なシルエット。黒よりうっすら明るい。同キャラ対戦の2Pは真っ白
   const KAGE_BODY = "#2e2a36";
   const KAGE_BODY_MIRROR = "#f4f4f6";
@@ -134,7 +134,7 @@
 
     // 倒れている姿
     function drawDown(f, accent) {
-      if (f.charId === "genma") {
+      if (f.charId === "genma" || f.charId === "genma4") {
         // ゲンマ：衣を広げて倒れる。角と光る目
         const len = CHARACTERS.genma.height * 0.75;
         ctx.beginPath();
@@ -793,7 +793,7 @@
             ctx.fillStyle = "#12001f";
             ctx.fillRect(cx - half * 0.3, -m.hitbox.y2 * e, half * 0.6, m.hitbox.y2 * e);
           }
-        } else if ((move === "special" || move === "airSpecial" || move === "super") && !atk.rec) {
+        } else if ((move === "special" || move === "airSpecial" || move === "super") && !atk.rec && m.projectile) {
           // 異空間弾：門が先に開いてから弾が出る（弾が出たら門は効果として残る）
           const pr = m.projectile;
           ctx.restore();
@@ -1471,6 +1471,22 @@
       if (/^airDive/.test(move)) return "airHeavy";
       return move;
     }
+    // 4ボタンのゲンマの技 → 前のゲンマの描き方（似た動きの技）
+    const GENMA4_POSE = { standMedium: "standLight", crouchMedium: "crouchLight", airMedium: "airHeavy", throw: "throw", super1: "super", super3: "super" };
+    function genma4Pose(move) {
+      if (!move) return move;
+      if (GENMA4_POSE[move]) return GENMA4_POSE[move];
+      if (/^(orb|airOrb|trap)/.test(move)) return "special";
+      if (/^pillar/.test(move)) return "crouchSpecial";
+      if (/^walk/.test(move)) return "standHeavy"; // 現れたところで鎌を振る
+      if (/^(airWalk|airDrop)/.test(move)) return null;
+      return move;
+    }
+    // 技の途中で消えている（影渡り・空渡り・影落とし）
+    function teleporting(f) {
+      const m = f.move && CHARACTERS[f.charId].moves[f.move];
+      return !!(m && m.teleport && f.moveFrame > m.teleport.mark && f.moveFrame <= m.teleport.at);
+    }
     // 4ボタンのキャラに共通の、ゲージを使ったときの見た目（ゲージガードの盾・キャンセルの勢い・金剛の光・バースト）
     function drawGauge4Fx(f, state, o) {
       const { h, accent } = o;
@@ -1555,6 +1571,26 @@
       const atk = attackProgress(f);
       const move = atk ? f.move : null;
 
+      if (f.hold) {
+        // 闇柱・極に縛られている：地面から相手の体まで、相手（ゲンマ）の差し色の柱が巻きつく
+        const oa = index === 0 && other.charId === f.charId ? ACCENT_MIRROR[other.charId] : ACCENT[other.charId];
+        const fx = f.x / C.SCALE;
+        const top = f.y / C.SCALE - h;
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = oa;
+        ctx.fillRect(fx - 24, top, 48, C.GROUND_Y - top);
+        ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = oa;
+        ctx.lineWidth = 3;
+        for (let k = 0; k < 3; k++) {
+          const yy = top + h * (0.25 + k * 0.25) + Math.sin(state.frame * 0.4 + k) * 4;
+          ctx.beginPath();
+          ctx.ellipse(fx, yy, 30, 7, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
       ctx.save();
       ctx.translate(f.x / C.SCALE, f.y / C.SCALE);
       ctx.scale(f.facing, 1);
@@ -1618,6 +1654,17 @@
       }
       if (f.charId === "gou") {
         drawGou(f, state, { h, w, p, crouching, guarding, hurt, throwFollow, airborne, atk, move, accent });
+        ctx.restore();
+        return;
+      }
+      if (f.charId === "genma4") {
+        // 4ボタンのゲンマ：前のゲンマの体で描く。消えている間は何も描かない（門だけが残る）
+        if (teleporting(f)) {
+          ctx.restore();
+          return;
+        }
+        drawGenma(f, state, { h, w, p, crouching, guarding, hurt, throwFollow, airborne, atk, move: genma4Pose(move), accent });
+        drawGauge4Fx(f, state, { h, w, accent });
         ctx.restore();
         return;
       }
@@ -2036,7 +2083,28 @@
           ctx.restore();
           continue;
         }
-        if (owner.charId === "genma") {
+        if (p.trap) {
+          // 呪縛陣：地面に描かれた、差し色の陣。消える前は点滅する
+          ctx.save();
+          ctx.translate(x, y + p.h / 2);
+          ctx.globalAlpha = p.life < 40 && Math.floor(p.age / 4) % 2 ? 0.3 : 0.85;
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(0, -3, p.w / 2, 7, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let k = 0; k < 5; k++) {
+            const a = (k * 4 * Math.PI) / 5 + p.age * 0.05;
+            ctx[k ? "lineTo" : "moveTo"](Math.cos(a) * p.w * 0.4, -3 + Math.sin(a) * 5.5);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
+        if (owner.charId === "genma" || owner.charId === "genma4") {
           // 異空間弾：差し色に光る闇の玉。動く向きに尾を引く
           ctx.save();
           ctx.translate(x, y);
@@ -2777,11 +2845,11 @@
 
     // ---- メニュー（タイトル・モード選択・キャラ選択）と、試合の上に出す小さなメニュー ----
 
-    const CHAR_NOTE = { soma: "掌と蹴りで戦う標準型の体術使い", kagetsu: "リーチが長く一撃が重い剣士", rin: "速くて手数で攻める拳法家", genma: "ワープと術で翻弄する悪役", gou: "近づいて投げる力自慢の大男", gou4: "近づいて投げる力自慢の大男", mukuro: "頭を外して挟み撃つゾンビ", kage: "影に潜り分身で挟む隠しキャラ" };
+    const CHAR_NOTE = { soma: "掌と蹴りで戦う標準型の体術使い", kagetsu: "リーチが長く一撃が重い剣士", rin: "速くて手数で攻める拳法家", genma: "ワープと術で翻弄する悪役", genma4: "ワープと術で翻弄する悪役", gou: "近づいて投げる力自慢の大男", gou4: "近づいて投げる力自慢の大男", mukuro: "頭を外して挟み撃つゾンビ", kage: "影に潜り分身で挟む隠しキャラ" };
     // キャラ一覧に出す短い説明
-    const CHAR_SHORT = { soma: "何でもできる標準型", kagetsu: "飛び道具と対空", rin: "速さで攻める", genma: "離れて術で戦う", gou: "投げで大ダメージ", gou4: "投げで大ダメージ", mukuro: "頭で有利を取る", kage: "分身で表裏" };
+    const CHAR_SHORT = { soma: "何でもできる標準型", kagetsu: "飛び道具と対空", rin: "速さで攻める", genma: "離れて術で戦う", genma4: "門から現れて術で翻弄", gou: "投げで大ダメージ", gou4: "投げで大ダメージ", mukuro: "頭で有利を取る", kage: "分身で表裏" };
     // 判子に使う1文字
-    const CHAR_SEAL = { soma: "蒼", kagetsu: "影", rin: "拳", genma: "冥", gou: "剛", gou4: "剛", mukuro: "骸", kage: "朧" };
+    const CHAR_SEAL = { soma: "蒼", kagetsu: "影", rin: "拳", genma: "冥", genma4: "冥", gou: "剛", gou4: "剛", mukuro: "骸", kage: "朧" };
     const LEVEL_NOTE = ["はじめての人に", "慣れてきたら", "腕に自信がある人に", "対戦から学んだCPU"];
     const HINT_MENU = "↑↓：えらぶ　Enter：決定　Esc：もどる";
     const HINT_SELECT = "↑↓：項目をえらぶ　←→：変える　Enter：決定　Esc：もどる";
@@ -3266,9 +3334,25 @@
         airGrabLight: "空中の相手を掴む", airGrabMedium: "空中の相手を掴む", airGrabHeavy: "広く掴む",
         airDiveLight: "真下へ落ちる", airDiveMedium: "斜め前へ落ちる", airDiveHeavy: "遠くへ落ちる",
       },
+      genma4: {
+        standLight: "近くの最速", standMedium: "門から伸びる腕", standHeavy: "長い一発", crouchLight: "最速の下段", crouchMedium: "遠くまで届く下段", crouchHeavy: "ダウンさせる下段",
+        airLight: "速い。浮いて何度も", airMedium: "上の相手を落とす", airHeavy: "飛び込み", throw: "ガードを崩す", super1: "無敵。押し続ける球", super3: "門が開いて球が出続ける",
+        orbLight: "近くの門から遅い球", orbMedium: "相手を追う球", orbHeavy: "遠くの門から速い球",
+        walkLight: "相手の前に現れる", walkMedium: "相手の裏に現れる", walkHeavy: "真上から落ちる（中段）",
+        pillarLight: "無敵。最速の対空", pillarMedium: "無敵。離れた所に柱", pillarHeavy: "無敵。縛って叩きつける",
+        trapLight: "近くに罠", trapMedium: "中くらいの所に罠", trapHeavy: "遠くに罠",
+        airOrbLight: "真下へ近い角度", airOrbMedium: "斜め下へ", airOrbHeavy: "浅い角度で遠くへ",
+        airWalkLight: "前へ消えて現れる", airWalkMedium: "上へ消えて現れる", airWalkHeavy: "相手の真上へ",
+        airDropLight: "真下の地面へ", airDropMedium: "前の地面へ", airDropHeavy: "後ろの地面へ",
+      },
     };
     // キャラごとのページの説明（なければソウマのもの）
     const PAGE_TIPS4_CHAR = {
+      genma4: {
+        normal: "体力800の術使い。影手と足元の門は離れた所に門を開いて届く。ジャンプの頂上から押し続けると浮き、浮いている間は空中攻撃と空中の必殺技を何度でも出せる。前2回でワープ。",
+        special: "異空間弾は離れた所に開く門から出る。影渡りは消えて相手の前・裏・真上に現れる。闇柱は出だし無敵で、極は相手を縛って持ち上げ、叩きつける。呪縛陣は地面に罠を置き、踏んだ相手を縛る（1つまで）。",
+        air: "空中異空間弾は斜め下へ撃つ。空渡りは消えて前・上・相手の真上へ。影落としは地面へ現れる。百鬼門は発動中、ゲンマが倒れていても門が開き続けて球が出る。",
+      },
       gou4: {
         normal: "体力1300の投げの大男。張り手はリーチが長いが、腕にも攻撃が当たる。大張り手は出だしに1発だけ攻撃を受け止める（踏ん張り）。投げは掴める距離が広く、ダメージも大きい。",
         special: "岩落としとつかみ上げは、ガードも投げ抜けもできないが、のけぞっている相手は掴めない。四股踏みの小・中は地上の相手に画面のどこでも当たる（跳んでいれば当たらない）。四股踏み・大はガードできない。",

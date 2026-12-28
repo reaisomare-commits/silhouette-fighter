@@ -123,6 +123,24 @@
       heavyFar: { label: "大張り手の先端", gap: 118, steps: [{ t: 2, act: "nHeavy" }] },
       any: { label: "大きな隙への反撃（始動は自由）", gap: 62, steps: [] },
     },
+    // ゲンマ：影手・足元の門は遠くまで届く。闇柱・速は無敵のある対空、呪縛陣で縛ってから
+    genma4: {
+      light: { label: "闇爪（弱）", gap: 60, steps: [{ t: 2, act: "nLight" }] },
+      low: { label: "影這い（しゃがみ弱・下段）", gap: 60, steps: [{ t: 2, act: "cLight" }] },
+      medium: { label: "影手（中）", gap: 80, steps: [{ t: 2, act: "nMedium" }] },
+      heavy: { label: "影の鎌（立ち強）", gap: 85, steps: [{ t: 2, act: "nHeavy" }] },
+      sweep: { label: "闇溜まり（しゃがみ強）", gap: 85, steps: [{ t: 2, act: "cHeavy" }] },
+      jumpin: { label: "飛び込み強（落とし爪）", gap: 175, steps: [{ t: 2, act: "jumpF" }, { t: 24, act: "nHeavy" }] },
+      throw: { label: "闇引き（投げ）", gap: 58, steps: [{ t: 2, act: "throw" }] },
+      antiAir: { label: "闇柱・速（対空）", gap: 45, steps: [{ t: 2, act: "sdLight" }], setup: airborne, def: (i) => (i === 2 ? B.LIGHT : 0) },
+      trap: { label: "呪縛陣・近（縛り）", gap: 70, steps: [{ t: 2, act: "sbLight" }] },
+      crumple: { label: "影の鎌カウンター", gap: 85, steps: [{ t: 2, act: "nHeavy" }], def: (i) => (i === 4 ? B.HEAVY : 0) },
+      lowMedium: { label: "足元の門（しゃがみ中）", gap: 80, steps: [{ t: 2, act: "cMedium" }] },
+      mediumFar: { label: "影手の先端", gap: 112, steps: [{ t: 2, act: "nMedium" }] },
+      lowMediumFar: { label: "足元の門の先端", gap: 128, steps: [{ t: 2, act: "cMedium" }] },
+      heavyFar: { label: "影の鎌の先端", gap: 122, steps: [{ t: 2, act: "nHeavy" }] },
+      any: { label: "大きな隙への反撃（始動は自由）", gap: 62, steps: [] },
+    },
   };
   const startersOf = (char) => BY_CHAR[char] || STARTERS;
   const starterOf = (setup) => startersOf(setup.chars[0])[setup.starter];
@@ -485,7 +503,8 @@
     let wait = 0;
     if (at >= 0) while (wait < 20 && run(steps.map((s, i) => (i >= at ? { t: s.t + wait + 1, act: s.act } : s))).hits >= base.hits) wait += 1;
     let reach = base.dist;
-    for (let gap = startGap(setup) + 4; ; gap += 4) {
+    // 遠くから届く技（ゲンマの影渡り・呪縛陣など）は、どこまで離れても入ることがあるので、画面の幅で打ち切る
+    for (let gap = startGap(setup) + 4; gap < C.STAGE_WIDTH; gap += 4) {
       const r = run(steps, gap);
       if (r.hits < base.hits) break;
       reach = Math.max(reach, r.dist);
