@@ -740,7 +740,7 @@
         else if (e.kind === "swap" || e.kind === "smoke") play("warp");
         else if (e.kind === "text") {
           if (e.text.indexOf("投げ抜け") >= 0) play("tech");
-          else if (e.text.indexOf("隙狩り") >= 0) play("counter");
+          else if (e.text.indexOf("隙狩り") >= 0 || e.counter) play("counter");
           else if (e.text.indexOf("消極的") >= 0) play("passive");
           else if (e.text.indexOf("踏ん張り") >= 0) play("block");
         }

@@ -10,11 +10,13 @@
     { id: "guardCrouch", label: "しゃがみガード" },
     { id: "guardTech", label: "立ちガード＋投げ抜け" },
     { id: "attack", label: "攻撃をくり返す" },
+    { id: "jump", label: "ジャンプをくり返す" },
+    { id: "guardAir", label: "ジャンプして空中ガード" },
   ];
 
   // 攻撃をくり返すときの順番
   const PATTERN = ["light", "heavy", "crouchLight", "crouchHeavy", "jumpLight", "jumpHeavy", "special", "crouchSpecial", "throw"];
-  const PATTERN4 = ["light", "medium", "heavy", "crouchLight", "crouchMedium", "crouchHeavy", "jumpLight", "jumpMedium", "jumpHeavy", "specialLight", "specialMedium", "specialHeavy", "throw"]; // 4ボタンのキャラ
+  const PATTERN4 = ["light", "medium", "heavy", "crouchLight", "crouchMedium", "crouchHeavy", "jumpLight", "jumpMedium", "jumpHeavy", "shotLight", "shotMedium", "shotHeavy", "rushLight", "rushMedium", "rushHeavy", "riseLight", "riseMedium", "riseHeavy", "feintLight", "feintMedium", "feintHeavy", "throw"]; // 4ボタンのキャラ
   const CYCLE = 75; // 1つの技を出してから次の技までのフレーム
   const NEAR = 120; // これより離れていたら歩いて近づく（ピクセル）
   const THROW_NEAR = 70; // 投げのときはここまで近づく
@@ -45,6 +47,10 @@
       return threatened ? back : 0;
     }
     if (mode === "guardCrouch") return BUTTON.DOWN | (threatened ? back : 0);
+    if (mode === "jump" || mode === "guardAir") {
+      if (me.onGround) return state.frame % 40 === 0 ? BUTTON.JUMP : 0;
+      return mode === "guardAir" ? (me.x < opp.x ? BUTTON.LEFT : BUTTON.RIGHT) : 0;
+    }
     if (mode !== "attack") return 0;
 
     const dist = Math.abs(me.x - opp.x) / SF.constants.SCALE;
@@ -56,6 +62,13 @@
 
     d.t = (d.t + 1) % (CYCLE * pattern.length);
 
+    // 4ボタンのキャラの必殺技：種類は方向、強さはボタン
+    const sp = /^(shot|rush|rise|feint)(Light|Medium|Heavy)$/.exec(kind);
+    if (sp) {
+      const dir = { shot: 0, rush: forward, rise: BUTTON.DOWN, feint: back }[sp[1]];
+      return k < 2 ? BUTTON.SPECIAL | dir | { Light: BUTTON.LIGHT, Medium: BUTTON.MEDIUM, Heavy: BUTTON.HEAVY }[sp[2]] : 0;
+    }
+
     switch (kind) {
       case "light":
         return k < 2 ? BUTTON.LIGHT : 0;
@@ -63,12 +76,6 @@
         return k < 2 ? BUTTON.HEAVY : 0;
       case "medium":
         return k < 2 ? BUTTON.MEDIUM : 0;
-      case "specialLight":
-        return k < 2 ? BUTTON.SPECIAL | BUTTON.LIGHT : 0;
-      case "specialMedium":
-        return k < 2 ? BUTTON.SPECIAL | BUTTON.MEDIUM : 0;
-      case "specialHeavy":
-        return k < 2 ? BUTTON.SPECIAL | BUTTON.HEAVY : 0;
       case "crouchMedium":
         return BUTTON.DOWN | (k >= 2 && k < 4 ? BUTTON.MEDIUM : 0);
       case "crouchLight":
