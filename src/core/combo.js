@@ -34,6 +34,7 @@
   add("jumpN", "垂直ジャンプ", "", B.JUMP);
   add("dash", "ステップ", "f", 0, { taps: true });
   add("walk", "前に歩く", "f", 0, { hold: 6 });
+  add("back", "後ろに歩く", "b", 0, { hold: 10 }); // セットプレイ探し（setplay.js）だけで使う
   add("super1", "1ゲージ技", "", B.SUPER1);
   add("super3", "3ゲージ技", "", B.SUPER3);
   // キャンセル：止まっている間、押した方向を入れ続ける
@@ -95,11 +96,19 @@
     throw: { label: "投げ", gap: 58, steps: [{ t: 2, act: "throw" }] },
     antiAir: { label: "天衝掌・払（対空）", gap: 45, steps: [{ t: 2, act: "sdLight" }], setup: airborne, def: (i) => (i === 2 ? B.LIGHT : 0) },
     crumple: { label: "立ち強カウンター", gap: 85, steps: [{ t: 2, act: "nHeavy" }], def: (i) => (i === 4 ? B.HEAVY : 0) },
+    // 先の方で当たったとき（近くのものは届かない）と、しゃがみ中から
+    lowMedium: { label: "しゃがみ中", gap: 75, steps: [{ t: 2, act: "cMedium" }] },
+    mediumFar: { label: "中の先端", gap: 112, steps: [{ t: 2, act: "nMedium" }] },
+    lowMediumFar: { label: "しゃがみ中の先端", gap: 118, steps: [{ t: 2, act: "cMedium" }] },
+    heavyFar: { label: "立ち強の先端", gap: 124, steps: [{ t: 2, act: "nHeavy" }] },
+    crumpleFar: { label: "立ち強カウンターの先端", gap: 138, steps: [{ t: 2, act: "nHeavy" }], def: (i) => (i === 4 ? B.HEAVY : 0) },
     any: { label: "大きな隙への反撃（始動は自由）", gap: 62, steps: [] },
   };
   const PLACES = { mid: "画面中央", corner: "画面端" };
 
-  function start({ chars, starter, place, gauge, echo }) {
+  const startGap = (setup) => setup.gap || STARTERS[setup.starter].gap; // 始めの距離
+  function start(setup) {
+    const { chars, starter, place, gauge, echo } = setup;
     const st = G.createGame(1, chars, { intro: false, training: true });
     const s = STARTERS[starter];
     const [a, d] = st.fighters;
@@ -111,7 +120,7 @@
     }
     const x = place === "corner" ? C.STAGE_WIDTH - C.STAGE_MARGIN - CHARACTERS[chars[1]].width / 2 : 480;
     d.x = Math.round(x * S);
-    a.x = Math.round((x - s.gap) * S);
+    a.x = Math.round((x - startGap(setup)) * S);
     a.gauge = gauge;
     if (s.setup) s.setup(d);
     return st;
@@ -429,5 +438,43 @@
     });
   }
 
-  SF.combo = { ACTS, STARTERS, PLACES, DEFENCES, search, replay, verify, trim, windows, names, start, inputAt, nameOf };
+  // 手順を、CPU がなぞれる形にする：始動が当たったフレームを0として [何フレーム目, 押すもの, その時までに当たっているはずの数] の並び
+  //   risk・wait：反撃されやすい必殺技が始めて出るところ（risk 番目）から先を、まとめて何フレーム遅らせてもつながるか（wait）。
+  //     CPU は「当たった」と見えるまで、この長さだけ待ってから必殺技を出せる
+  //   reach：始動が当たったときの距離（ピクセル）が、これより遠いとつながらない
+  //   land：飛び込みのとき、当たってから着地するまでのフレーム（CPU は自分の着地に合わせて、その先をずらす）
+  function compile(setup, steps) {
+    const from = STARTERS[setup.starter].steps.length;
+    const run = (list, gap) => {
+      const r = { hit: -1, dist: 0, land: -1, count: [] };
+      r.hits = replay({ ...setup, gap }, list, {
+        watch: (st, t) => {
+          const [a, d] = st.fighters;
+          r.count[t + 1] = d.combo;
+          if (r.hit < 0 && d.combo > 0) (r.hit = t + 1), (r.dist = Math.abs(a.x - d.x) / S);
+          if (r.hit >= 0 && r.land < 0 && a.onGround) r.land = t + 1 - r.hit;
+        },
+      }).hits;
+      return r;
+    };
+    const base = run(steps);
+    const at = steps.findIndex((s, i) => i >= from && /^(s|super)/.test(s.act));
+    let wait = 0;
+    if (at >= 0) while (wait < 20 && run(steps.map((s, i) => (i >= at ? { t: s.t + wait + 1, act: s.act } : s))).hits >= base.hits) wait += 1;
+    let reach = base.dist;
+    for (let gap = startGap(setup) + 4; ; gap += 4) {
+      const r = run(steps, gap);
+      if (r.hits < base.hits) break;
+      reach = Math.max(reach, r.dist);
+    }
+    return {
+      risk: at < 0 ? -1 : at - from,
+      wait,
+      reach: Math.round(reach),
+      ...(setup.starter === "jumpin" ? { land: base.land } : {}),
+      steps: steps.slice(from).map((s) => [Math.max(0, s.t - base.hit), s.act, base.count[s.t] || 0]),
+    };
+  }
+
+  SF.combo = { ACTS, STARTERS, PLACES, DEFENCES, search, replay, verify, trim, windows, names, start, cloneState, compile, inputOf, lengthOf, inputAt, nameOf };
 })(globalThis);

@@ -1,14 +1,16 @@
 // コンボ探しを画面なしで行い、見つかったものを表示・保存する（しくみは src/core/combo.js）。
-// 使い方: node tools/find-combos.js [保存先.json] [--only 始動] [--gauge 0,1,2,3,echo] [--char キャラ] [--loops] [--rule 名前=数字,…]
+// 使い方: node tools/find-combos.js [保存先.json] [--only 始動] [--gauge 0,1,2,3,echo] [--char キャラ] [--loops] [--data [--from 保存.json]] [--rule 名前=数字,…]
 //   例: node tools/find-combos.js combos.json
 //   始動（light・low・medium・heavy・sweep・overhead・jumpin・throw・antiAir・crumple・any）× 画面中央・画面端 × 始めのゲージ（使わない・1本・2本・3本・影重ね中）ごとに探す。
 //   それぞれ3つを選ぶ：
 //     easy … 入力が7つまでで、押すタイミングの幅が4フレーム以上ある（簡単）
 //     good … 入力が14までで、幅が3フレーム以上ある（人が練習すれば出せる）
 //     max  … 押し方の難しさを考えない、いちばんダメージの大きいもの
+//   --data：見つけたものを、CPU が使う形で src/core/combo-data.js に書く。--from 保存.json[,保存2.json]：探さずに、保存した結果から書く
 //   --loops：ダメージではなく当たった数の多いものを探す。ずっと続いてしまう連続技（永久コンボ）がないかの確認用
 const fs = require("node:fs");
 const os = require("node:os");
+const path = require("node:path");
 const { Worker, isMainThread, parentPort, workerData } = require("node:worker_threads");
 for (const f of ["constants", "rng", "input", "characters", "game", "combo"]) require(`../src/core/${f}.js`);
 const K = globalThis.SF.combo;
@@ -67,7 +69,26 @@ if (!isMainThread) {
   const gauge = opt("--gauge");
   const char = opt("--char") || "soma";
   const loops = args.includes("--loops");
-  const out = args.find((a) => a.endsWith(".json"));
+  const out = args.find((a) => a.endsWith(".json") && args[args.indexOf(a) - 1] !== "--from");
+  const from = opt("--from");
+  // CPU が使うデータ：[始動][場所][ゲージ] に、簡単なもの（easy）と難しいもの（good）
+  const writeData = (list) => {
+    const data = {};
+    for (const r of list) {
+      if (r.starter === "any") continue;
+      const setup = { chars: [char, char], starter: r.starter, place: r.place, gauge: r.bars === "echo" ? 0 : r.bars * FULL, echo: r.bars === "echo" };
+      const at = ((((data[r.starter] ||= {})[r.place] ||= {})[r.bars] ||= {}));
+      for (const k of ["easy", "good"]) if (r[k] && r[k].hits > 1) at[k] = { damage: r[k].damage, hits: r[k].hits, spent: r[k].spent, ...K.compile(setup, r[k].steps) };
+    }
+    const file = path.join(__dirname, "../src/core/combo-data.js");
+    const text = `// CPU が使う連続技（tools/find-combos.js --data が作る。手で直さない）。ver ${globalThis.SF.constants.VERSION} の数字で探したもの\n(function (root) {\n  const SF = (root.SF = root.SF || {});\n  SF.comboData = SF.comboData || {};\n  SF.comboData.${char} = ${JSON.stringify(data)};\n})(globalThis);\n`;
+    fs.writeFileSync(file, text);
+    console.log(`${file} に書いた（${(text.length / 1024).toFixed(0)}KB）`);
+  };
+  if (from) {
+    writeData(from.split(",").flatMap((f) => JSON.parse(fs.readFileSync(f, "utf8")).results));
+    process.exit(0);
+  }
   const jobs = [];
   for (const starter of Object.keys(K.STARTERS)) for (const place of Object.keys(K.PLACES)) for (const bars of loops ? [0, 3, "echo"] : [0, 1, 2, 3, "echo"]) if ((!only || only.split(",").includes(starter)) && (!gauge || gauge.split(",").includes(String(bars)))) jobs.push({ starter, place, bars });
   const results = new Array(jobs.length);
@@ -99,6 +120,7 @@ if (!isMainThread) {
     }
     const tried = results.reduce((n, r) => n + r.tried, 0);
     console.log(`\n${jobs.length}通りの条件で ${tried} 回試した（${((Date.now() - t0) / 1000).toFixed(0)}秒）。続きすぎるもの ${results.reduce((n, r) => n + r.ongoing, 0)} 件`);
+    if (args.includes("--data")) writeData(results);
     if (out) fs.writeFileSync(out, JSON.stringify({ version: globalThis.SF.constants.VERSION, char, tried, results }, null, 1));
   };
   for (let i = 0; i < Math.min(os.cpus().length, jobs.length); i++) {

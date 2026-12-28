@@ -136,7 +136,7 @@
   const CROUCH_GUESS = 65;
   const PROJECTILE_ALERT = 260; // 飛び道具がこれより近づいたらガードを考える（ピクセル）
   // 空中の必殺技の選びやすさ（ソウマ）
-  const AIR_PLANS = { shotLight: 14, shotMedium: 18, shotHeavy: 22, rushLight: 22, rushMedium: 14, rushHeavy: 16, riseMedium: 8 };
+  const AIR_PLANS = { shotLight: 14, shotMedium: 18, shotHeavy: 22, rushLight: 22, rushMedium: 14, rushHeavy: 16, riseMedium: 8, riseLight: 6 };
   const ANTI_AIR_RANGE = 130; // 跳んできた相手がこれより近づいたら対空技を出す（ピクセル、横の距離）
   const ANTI_AIR_RANGE4 = 175; // ソウマは前へ出る対空（天衝掌・追）があるので、もう少し遠くから
   const SHOT_DODGE = 25; // 飛び道具が見えたとき、霞抜けですり抜ける確率（ガードできる確率の何%か）
@@ -259,6 +259,7 @@
       dodgeKey: null, // どの飛び道具のときに、すり抜けるかを決めたか
       swapKey: null, // カゲ：どの自分の技のときに、分身と入れ替えるかを決めたか
       dizzyKey: null, // カゲ：どの立ち眩みのときに、連続技を入れるかを決めたか
+      play: SF.cpuPlay ? SF.cpuPlay.create() : null, // 見つけた連続技・セットプレイの進み具合（cpu-play.js）
     };
   }
 
@@ -474,6 +475,13 @@
       }
     }
 
+    // 見つけた連続技・セットプレイ（データのあるキャラ。cpu-play.js）
+    const found = !!cpu.play && SF.cpuPlay.usable(cpu, me, opp);
+    if (found) {
+      const v = SF.cpuPlay.step(cpu, state, index, lv);
+      if (v !== null) return finish(cpu, v, true);
+    }
+
     // 決めてある入力があればそれを出す（ボタンを押す・離す、しゃがんでからOなど）
     if (cpu.queue.length) return finish(cpu, cpu.queue.shift());
 
@@ -497,7 +505,7 @@
     }
     const confirmed = state.frame - cpu.contactAt >= lv.see;
     const blocked = opp.pose === POSE.BLOCK && !(cpu.blind && cpu.blindGo);
-    if (me.move && me.moveHit && (opp.pose === POSE.HIT || opp.pose === POSE.BLOCK) && cpu.comboPressedFor !== cpu.myMoveId && (confirmed || cpu.blind)) {
+    if (!found && me.move && me.moveHit && (opp.pose === POSE.HIT || opp.pose === POSE.BLOCK) && cpu.comboPressedFor !== cpu.myMoveId && (confirmed || cpu.blind)) {
       const buffed = SF.game.cancelAllActive(me);
       const routes = buffed && BUFF_COMBOS[me.charId] ? BUFF_COMBOS[me.charId] : blocked ? BLOCK_COMBOS[me.charId] : COMBOS[me.charId];
       // 見ずに止めると決めたら、つながない。ただし弱攻撃へのつなぎ（ガードされても隙が少ない）は、見る時間をかせぐためにつなぐ。
@@ -561,7 +569,7 @@
     }
 
     // 投げのあと（4ボタンのキャラ）：キャンセルで追いかけて、浮いている相手に追撃する
-    if (me.pose === POSE.THROW && !me.move && !me.grab && me.stun > 0 && opp.pose === POSE.LAUNCH && cpu.cancelKey !== "throw" + opp.tumbles + cpu.myMoveId && confirmed && SF.game.canCancel(me)) {
+    if (!found && me.pose === POSE.THROW && !me.move && !me.grab && me.stun > 0 && opp.pose === POSE.LAUNCH && cpu.cancelKey !== "throw" + opp.tumbles + cpu.myMoveId && confirmed && SF.game.canCancel(me)) {
       cpu.cancelKey = "throw" + opp.tumbles + cpu.myMoveId;
       if (chance(cpu, (lv.superUse * GAUGE4.cancelThrow) / 100)) {
         cpu.hold = 0;
@@ -749,7 +757,7 @@
           const ready =
             plan === "riseMedium"
               ? !o.onGround && o.pose === POSE.JUMP && realDist < 110
-              : me.vy > -2 * S && height > 60 && (/^shot/.test(plan) ? realDist > 100 && realDist < 330 : plan === "rushLight" ? realDist < 110 : plan === "rushMedium" ? realDist < 190 && height < 100 : realDist > 70 && realDist < 170);
+              : me.vy > -2 * S && height > 60 && (/^shot/.test(plan) ? realDist > 100 && realDist < 330 : plan === "rushLight" || plan === "riseLight" ? realDist < 110 : plan === "rushMedium" ? realDist < 190 && height < 100 : realDist > 70 && realDist < 170);
           if (ready) {
             cpu.airPlan = null;
             return finish(cpu, buttonFor(plan, forward, back));

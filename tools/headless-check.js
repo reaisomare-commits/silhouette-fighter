@@ -1439,6 +1439,7 @@ function combo(att, def, first, steps, gap = 60, guard = 0) {
 }
 
 // 6. CPU（よわい・ふつう・つよい・学習AI）
+for (const f of ["combo", "combo-data", "setplay-data", "cpu-play", "setplay"]) require(`../src/core/${f}.js`);
 require("../src/core/cpu.js");
 require("../src/core/learn.js");
 require("../src/core/learn-train.js");
@@ -3987,6 +3988,77 @@ require("../src/core/autobattle.js");
   assert.strictEqual(r.hits, 1);
   assert.strictEqual(K.verify(setup, { steps: late, damage: 114, hits: 2 }), null);
   console.log("OK: コンボ探し（見つけた手順の確認・要らない入力・ガードできるつなぎ）");
+}
+
+// セットプレイ探し（src/core/setplay.js）と、CPU が使うデータ・使い方（cpu-play.js）
+{
+  const K = SF.combo;
+  const P = SF.setplay;
+  // 混ぜる割合の計算：じゃんけんなら3つを同じ割合に、片方が損な勝負ならよい方だけに
+  const janken = P.solve([[0, -1, 1], [1, 0, -1], [-1, 1, 0]]);
+  assert.ok(janken.p.every((v) => Math.abs(v - 1 / 3) < 0.03) && Math.abs(janken.value) < 0.05, `じゃんけん ${janken.p}`);
+  assert.ok(P.solve([[2, 3], [0, 1]]).p[0] > 0.97);
+  // 起き上がりに重ねた中は、ガードされれば当たらず、暴れには勝ち、無敵技には負ける
+  const sit = P.wakeup({ chars: ["soma", "soma"], where: "mid", gap: 72 });
+  const meaty = { steps: [{ at: 1 - SF.characters.CHARACTERS.soma.moves.standMedium.startup, act: "nMedium" }] };
+  const by = (id) => P.duel(sit, meaty, P.DEFENCES[id], false, 0).by;
+  assert.deepStrictEqual([by("guard"), by("guardLow"), by("mash"), by("reversal")], [-1, -1, 0, 1]);
+
+  // 連続技のデータ：今の技の数字でも、そのとおりにつながる（合わないときは tools/find-combos.js --data で作り直す）
+  let routes = 0;
+  for (const [starter, places] of Object.entries(SF.comboData.soma)) for (const [place, bars] of Object.entries(places)) for (const [b, kinds] of Object.entries(bars)) for (const r of Object.values(kinds)) {
+    const setup = { chars: ["soma", "soma"], starter, place, gauge: b === "echo" ? 0 : b * SF.game.GAUGE_FULL, echo: b === "echo" };
+    let hit = -1;
+    K.replay(setup, K.STARTERS[starter].steps, { watch: (st, t) => { if (hit < 0 && st.fighters[1].combo > 0) hit = t + 1; } });
+    const res = K.replay(setup, [...K.STARTERS[starter].steps, ...r.steps.map(([t, act]) => ({ t: hit + t, act }))]);
+    assert.ok(res.hits >= r.hits && res.damage === r.damage, `連続技のデータが古い ${starter}/${place}/${b} ${res.hits}/${r.hits} ${res.damage}/${r.damage}`);
+    routes += 1;
+  }
+  // セットプレイのデータ：すべての場面に攻め方があり、知っている入力だけ
+  let plans = 0;
+  for (const group of Object.values(SF.setplayData.soma)) for (const bars of Object.values(group)) for (const sits of Object.values(bars)) for (const d of Object.values(sits)) {
+    assert.ok(d.plans.length > 0);
+    for (const p of d.plans) {
+      assert.ok(p.w > 0 && p.steps.every(([at, act], i) => K.ACTS[act] && (i === 0 || at > p.steps[i - 1][0])), JSON.stringify(p));
+      plans += 1;
+    }
+  }
+
+  // CPU：強いほど長い連続技とセットプレイを使い、強さの順に勝つ
+  const count = (level) => {
+    let long = 0;
+    let set = 0;
+    let frames = 0;
+    for (let s = 1; s <= 4; s++) {
+      const st = SF.game.createGame(s, ["soma", "soma"]);
+      const c = [0, 1].map((i) => SF.cpu.createCpu(level, s * 2 + i));
+      let before = [0, 0];
+      let plan = [null, null];
+      for (let i = 0; i < 12000 && st.round.phase !== "matchEnd"; i++) {
+        SF.game.step(st, c.map((x, k) => SF.cpu.input(x, st, k)));
+        for (const k of [0, 1]) {
+          const n = st.fighters[k].combo;
+          if (n >= 5 && before[k] < 5) long += 1;
+          before[k] = n;
+          if (c[k].play.plan && c[k].play.plan !== plan[k]) set += 1;
+          plan[k] = c[k].play.plan;
+        }
+        frames += 1;
+      }
+    }
+    return { long: (long * 3600) / frames, set: (set * 3600) / frames };
+  };
+  const [easy, , hard] = [count(0), 0, count(2)];
+  assert.ok(hard.long > easy.long && hard.set > easy.set * 2 && hard.set > 3, `CPUの連続技・セットプレイ（1分あたり） ${JSON.stringify([easy, hard])}`);
+  const wins = [0, 0];
+  for (let s = 1; s <= 6; s++) {
+    const st = SF.game.createGame(s, ["soma", "soma"]);
+    const c = [1, 2].map((lv, i) => SF.cpu.createCpu(lv, s * 2 + i));
+    for (let i = 0; i < 30000 && st.round.phase !== "matchEnd"; i++) SF.game.step(st, c.map((x, k) => SF.cpu.input(x, st, k)));
+    if (st.round.matchWinner === 0 || st.round.matchWinner === 1) wins[st.round.matchWinner] += 1;
+  }
+  assert.ok(wins[1] >= 5, `つよい 対 ふつう ${wins}`);
+  console.log(`OK: セットプレイ探しと、CPUの連続技（${routes}通り）・セットプレイ（${plans}通り）。5ヒット以上は1分に よわい${easy.long.toFixed(1)}回・つよい${hard.long.toFixed(1)}回、セットプレイは ${easy.set.toFixed(1)}回・${hard.set.toFixed(1)}回`);
 }
 
 // 2. 速さ：60秒の試合を100回ぶん、画面なしで進める
