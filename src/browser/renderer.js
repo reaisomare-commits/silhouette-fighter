@@ -243,6 +243,20 @@
         ctx.rotate(tilt);
         ctx.translate(0, o.h * 0.5);
       }
+      // ゲージ技：何発目を打ってから何フレームたったかで、掌を交互に突き出す。last＝最後の1発（両の掌）
+      const hits = atk && atk.m.hits;
+      let palm = null;
+      if (hits) {
+        const k = f.moveFrame < hits[0].at ? -1 : hits.filter((q) => f.moveFrame >= q.at).length - 1;
+        const next = hits[k + 1];
+        const since = k < 0 ? 0 : f.moveFrame - hits[k].at;
+        const last = k === hits.length - 1;
+        // 最後の1発の前は、両の掌を引いてためる
+        const charge = next && k + 1 === hits.length - 1 ? Math.max(0, 1 - (next.at - f.moveFrame) / 9) : 0;
+        const out = k < 0 ? 0 : last ? (atk.rec ? atk.ext : 1) : Math.max(0, 1 - Math.max(0, since - 4) / 5);
+        palm = { k, since, last, charge, out, big: o.move === "super3" };
+      }
+      const bursting = o.move === "burst";
       const dash = o.move === "airRushLight"; // 空渡り：真横へすり抜ける
       const move = kind === "feint" ? { 1: "crouchMedium", 2: "mist", 3: "axe" }[power] : o.move;
       const h = o.h;
@@ -265,7 +279,7 @@
 
       const headR = 12;
       const rise = kind === "rise" && !airborne ? [0, 4, 12, 26][power] * ext : 0;
-      const sink = kind === "rush" || move === "mist" ? 14 * Math.max(ext, wind * 0.8) : kind === "shot" ? 8 * Math.max(ext, wind) : 0;
+      const sink = palm ? 16 * (atk.rec ? atk.ext : 1) : bursting ? 10 * (1 - ext) : kind === "rush" || move === "mist" ? 14 * Math.max(ext, wind * 0.8) : kind === "shot" ? 8 * Math.max(ext, wind) : 0;
       const headY = -h + headR + breath - rise + sink;
       const shoulderY = headY + headR + 7;
       const hipY = (airborne ? -h * 0.47 : crouching ? -h * 0.42 : -h * 0.5) + sink * 0.6 - rise * 0.5;
@@ -273,7 +287,7 @@
       let lean = LEAN[p] !== undefined ? LEAN[p] : 3;
       if (atk) {
         const to = { standLight: 9, standMedium: -10, standHeavy: -14, crouchLight: -4, crouchMedium: -8, crouchHeavy: -10, airLight: 6, airMedium: -14, airHeavy: 8, shot: 12, rush: 24, rise: power === 2 ? 16 : 2, mist: 20, axe: -6, throw: 12 }[kind === "feint" ? move : kind || move] || 4;
-        lean = dash ? 20 : reach(3, -5, to);
+        lean = dash ? 20 : palm ? lerp(4, 20, palm.out) - palm.charge * 14 : bursting ? 0 : reach(3, -5, to);
       }
 
       // 羽織のすそ：二つに割れて後ろへなびく（動きが速いほど大きく）
@@ -321,7 +335,7 @@
       } else if (kick) {
         jointed(hipB, hipY, crouching ? -18 : -8, 0, crouching ? 16 : 5, legW);
         jointed(hipF, hipY, kick.x, kick.y, kick.bend, legW);
-      } else if (kind === "rush" || move === "mist") {
+      } else if (kind === "rush" || move === "mist" || palm) {
         const s = Math.max(ext, wind);
         jointed(hipB, hipY, lerp(-18, -46, s), 0, 3, legW);
         jointed(hipF, hipY, lerp(20, 40, s), 0, 12, legW);
@@ -391,6 +405,19 @@
         const out = power === 2 ? 34 : 0;
         front = { x: lean + lerp(26, 24 + out, e), y: lerp(hipY, headY - (power === 1 ? 40 : 58) + out * 0.6, e), bend: -7, palm: power === 2 ? -1.1 : -1.6 };
         back = power === 1 ? { x: lean - 16, y: shoulderY + 26, bend: 8, palm: 2.4 } : { x: lean + lerp(12, 8 + out, e), y: lerp(hipY + 4, headY - 52 + out * 0.6, e), bend: 6, palm: power === 2 ? -1.1 : -1.6 };
+      } else if (palm) {
+        // 重環掌・天環雷轟：左右の掌を交互に、最後は両の掌をそろえて突き出す
+        const thrust = { x: lean + lerp(8, 56, palm.out), y: shoulderY + lerp(24, 9, palm.out), bend: palm.out > 0.5 ? -1 : -10, palm: -1.35 };
+        const pulled = { x: lean - 14 - palm.charge * 10, y: shoulderY + 24, bend: 9, palm: -0.6 };
+        const both = palm.last || palm.k < 0;
+        front = both || palm.k % 2 === 0 ? thrust : pulled;
+        back = both ? { ...thrust, x: thrust.x - 4, y: thrust.y + 13 } : palm.k % 2 === 0 ? pulled : thrust;
+        if (palm.charge > 0) front = { ...pulled, y: pulled.y - 10 };
+      } else if (bursting) {
+        // バースト：両腕を大きく開いて気を放つ
+        const e = Math.max(ext, wind * 0.3);
+        front = { x: lean + lerp(16, 48, e), y: shoulderY + lerp(26, -12, e), bend: -6, palm: -0.8 };
+        back = { x: lean - lerp(10, 48, e), y: shoulderY + lerp(26, -12, e), bend: 6, palm: -2.3 };
       } else if (atk) {
         front = { x: lean + 24, y: shoulderY + 10, bend: -14, palm: -1.2 };
         back = { x: lean - 20, y: shoulderY + 22, bend: 8, palm: 2.4 };
@@ -493,7 +520,63 @@
           ctx.ellipse(2, -78, 74, 84, 0, -1.45, -0.1);
           ctx.stroke();
         }
-        if (kind === "rise" && f.moveFrame <= atk.m.emergeInvincible) {
+        if (palm) {
+          // 掌から広がる輪。発ごとに大きくなり、最後の1発は何重にもなる
+          const cx = lean + 62;
+          const cy = shoulderY + 14;
+          if (palm.k >= 0 && !atk.rec) {
+            const t = Math.min(1, palm.since / (palm.last ? 14 : 8));
+            const n = palm.last ? (palm.big ? 5 : 3) : 1;
+            const size = palm.last ? (palm.big ? 96 : 62) : 30 + palm.k * 4;
+            for (let k = 0; k < n; k++) {
+              const u = Math.max(0, t - k * 0.09);
+              ctx.globalAlpha = 0.95 * (1 - t * 0.8);
+              ctx.lineWidth = (palm.last ? 9 : 5) - k;
+              ctx.beginPath();
+              ctx.ellipse(cx + u * (palm.last ? 46 : 18) - k * 15, cy, (10 + size * u) * 0.42, 12 + size * u, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          }
+          if (palm.charge > 0) {
+            // 引いた掌に気が集まる
+            ctx.globalAlpha = 0.9 * palm.charge;
+            ctx.lineWidth = 4;
+            for (let k = 0; k < 2; k++) {
+              ctx.beginPath();
+              ctx.arc(back.x + 4, back.y - 4, 10 + (1 - palm.charge) * 34 + k * 9, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          }
+          if (palm.big && palm.last && !atk.rec) {
+            // 天環雷轟の最後：前の地面から雷が立ちのぼる
+            const seed = Math.floor(frame / 2);
+            ctx.lineJoin = "round";
+            for (let k = 0; k < 4; k++) {
+              const bx = 34 + k * 30;
+              ctx.globalAlpha = Math.max(0, 0.95 - palm.since * 0.05);
+              ctx.beginPath();
+              ctx.moveTo(bx, 0);
+              for (let j = 1; j <= 6; j++) ctx.lineTo(bx + (((seed * 7 + k * 5 + j * 11) % 9) - 4) * 4, -j * 36);
+              ctx.strokeStyle = accent;
+              ctx.lineWidth = 7;
+              ctx.stroke();
+              ctx.strokeStyle = "#fff";
+              ctx.lineWidth = 2.5;
+              ctx.stroke();
+            }
+            ctx.strokeStyle = accent;
+          }
+        }
+        if (bursting) {
+          ctx.globalAlpha = 0.85;
+          ctx.strokeStyle = "#ffe08a";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.ellipse(0, -h * 0.5, 44, h * 0.6, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = accent;
+        }
+        if ((kind === "rise" || palm) && f.moveFrame <= atk.m.emergeInvincible) {
           // 天衝掌：無敵の間は体のまわりが光る
           ctx.globalAlpha = 0.8;
           ctx.lineWidth = 4;
@@ -509,6 +592,35 @@
         ctx.beginPath();
         ctx.arc(o.w / 2 + 10, crouching ? -h * 0.45 : -h * 0.6, h * 0.45, -0.8, 0.8);
         ctx.stroke();
+      }
+      if (SF.game.gaugeGuarding(f)) {
+        // ゲージガード：体の前に、差し色の輪が重なった大きな盾
+        ctx.save();
+        ctx.strokeStyle = accent;
+        for (let k = 0; k < 3; k++) {
+          ctx.globalAlpha = 0.85 - k * 0.22 + 0.1 * Math.sin(frame * 0.5 + k);
+          ctx.lineWidth = 6 - k * 1.5;
+          ctx.beginPath();
+          ctx.ellipse(o.w / 2 + 12 + k * 9, -h * 0.5, 15, h * (0.6 - k * 0.09), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (Math.abs(f.inertia) > 100) {
+        // キャンセルの勢いで滑っている：後ろに風の線が残る
+        const back2 = -Math.sign(f.inertia) * f.facing;
+        ctx.save();
+        ctx.strokeStyle = "#d8f4ff";
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = Math.min(0.8, Math.abs(f.inertia) / 700);
+        for (let k = 0; k < 4; k++) {
+          const y = -h * (0.18 + k * 0.2);
+          ctx.beginPath();
+          ctx.moveTo(back2 * 24, y);
+          ctx.lineTo(back2 * (44 + Math.abs(f.inertia) / 14 - k * 6), y);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
     }
 
@@ -1869,6 +1981,31 @@
     }
 
     // 当たった火花（白とオレンジ）、ガードの火花（青白）、文字（投げ抜け）
+    // キャンセルで止まっている間に押した方向の矢印
+    function drawCancelAim(state) {
+      for (const f of state.fighters) {
+        const c = f.cancelling;
+        if (!c || (!c.x && (!c.y || f.onGround))) continue;
+        const dy = f.onGround ? 0 : c.y;
+        ctx.save();
+        ctx.translate(f.x / C.SCALE, f.y / C.SCALE - 80);
+        ctx.rotate(Math.atan2(dy, c.x));
+        ctx.fillStyle = "#fff";
+        ctx.globalAlpha = 0.9;
+        for (let k = 0; k < 2; k++) {
+          const x = 52 + k * 20 + (state.cancelFreeze % 6);
+          ctx.beginPath();
+          ctx.moveTo(x, -14);
+          ctx.lineTo(x + 16, 0);
+          ctx.lineTo(x, 14);
+          ctx.lineTo(x + 5, 0);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
     function drawEffects(state) {
       for (const e of state.effects) {
         if (e.kind === "smoke") {
@@ -1885,6 +2022,39 @@
             circle(e.x + Math.cos(a) * 30 * t, e.y + Math.sin(a) * 50 * t, 16 + 14 * t);
           }
           ctx.restore();
+          continue;
+        }
+        if (e.kind === "cancel" || e.kind === "burst") {
+          // キャンセル：細い輪が1つ広がる。バースト：太い輪がいくつも広がり、光があふれる
+          const t = 1 - e.life / e.max;
+          const big = e.kind === "burst";
+          ctx.save();
+          if (big) {
+            const r = 40 + 190 * Math.min(1, t * 1.6);
+            const g = ctx.createRadialGradient(e.x, e.y, 6, e.x, e.y, r);
+            g.addColorStop(0, `rgba(255, 246, 214, ${0.9 * (1 - t)})`);
+            g.addColorStop(0.6, `rgba(255, 176, 74, ${0.45 * (1 - t)})`);
+            g.addColorStop(1, "rgba(255, 120, 40, 0)");
+            ctx.fillStyle = g;
+            ctx.fillRect(e.x - r, e.y - r, r * 2, r * 2);
+          }
+          ctx.strokeStyle = big ? "#fff1c4" : "#d8f4ff";
+          for (let k = 0; k < (big ? 3 : 1); k++) {
+            const u = Math.max(0, Math.min(1, t * 1.5 - k * 0.18));
+            if (u <= 0) continue;
+            ctx.globalAlpha = 1 - u;
+            ctx.lineWidth = (big ? 12 : 7) * (1 - u) + 1;
+            ctx.beginPath();
+            ctx.arc(e.x, e.y, 24 + (big ? 170 : 80) * u, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+          if (big) {
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, e.life / 12);
+            outlined("バースト！", Math.max(80, Math.min(C.STAGE_WIDTH - 80, e.x)), e.y - 115, 26, "#ffe08a", "center", true);
+            ctx.restore();
+          }
           continue;
         }
         if (e.kind === "swap") {
@@ -2246,10 +2416,50 @@
       });
     }
 
+    // 4ボタンのキャラのゲージ：3本に分かれた帯。たまった本数を判子の中に数字で出し、その本数で使えるものを帯の上に書く
+    function drawGauge4(state, f, i) {
+      const w = 300;
+      const h = 16;
+      const y = C.GROUND_Y + 26;
+      const x = i === 0 ? 40 : C.STAGE_WIDTH - 40 - w;
+      const left = i === 0;
+      const bars = SF.characters.BATTLE.gauge4.bars;
+      const count = Math.floor(f.gauge / SF.game.GAUGE_FULL);
+      const max = count >= bars;
+      seal(left ? x + 13 : x + w - 13, y + h / 2, 26, String(count), f.gauge > 0);
+      const bx = left ? x + 32 : x;
+      const bw = w - 32;
+      const gap = 5;
+      const cell = (bw - gap * (bars - 1)) / bars;
+      const pulse = 0.5 + 0.5 * Math.sin(state.frame / 5);
+      const guard = SF.game.gaugeGuarding(f);
+      for (let k = 0; k < bars; k++) {
+        const cx = left ? bx + k * (cell + gap) : bx + bw - cell - k * (cell + gap);
+        const rate = Math.max(0, Math.min(1, f.gauge / SF.game.GAUGE_FULL - k));
+        ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+        ctx.fillRect(cx, y, cell, h);
+        // 1本たまった帯は金色、たまっている途中は朱色。ゲージガード中は水色
+        ctx.fillStyle = guard ? "#7fd8ff" : rate >= 1 ? (max ? `rgb(255, ${190 + 50 * pulse}, ${90 + 100 * pulse})` : "#f0b84a") : SHU;
+        const fw = cell * rate;
+        ctx.fillRect(left ? cx : cx + cell - fw, y, fw, h);
+        // 半分の印（キャンセル1回分）
+        ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+        ctx.fillRect(cx + cell / 2 - 1, y, 2, h);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "rgba(243, 234, 216, 0.5)";
+        ctx.strokeRect(cx, y, cell, h);
+      }
+      const note = guard ? "ゲージガード" : SF.game.canBurst(f) ? `バースト ${keyOf(BUTTON.LIGHT)}＋${keyOf(BUTTON.MEDIUM)}＋${keyOf(BUTTON.HEAVY)}` : max ? `3ゲージ技 ${keyOf(BUTTON.SPECIAL)}＋${keyOf(BUTTON.MEDIUM)}＋${keyOf(BUTTON.HEAVY)}` : null;
+      if (note) outlined(note, left ? x : x + w, y - 12, 15, guard ? "#bfeaff" : "#ffcf6b", left ? "left" : "right", false);
+    }
+
     // ゲージ：画面の下（地面の上）に左右それぞれ。満タンになると金色に脈打って「ゲージ技 I＋O」と出る。
     // リンの練気で強くなっている間は残り時間を白い線で出す
     function drawGauge(state, f, i) {
-      if (!CHARACTERS[f.charId].moves.super) return; // ゲージ技がまだないキャラ（ソウマ）
+      if (CHARACTERS[f.charId].buttons === 4) {
+        drawGauge4(state, f, i);
+        return;
+      }
       const w = 280;
       const h = 14;
       const y = C.GROUND_Y + 26;
@@ -2429,7 +2639,7 @@
       ctx.fillStyle = "rgba(10, 5, 8, 0.7)";
       ctx.fillRect(0, C.STAGE_HEIGHT - 24, C.STAGE_WIDTH, 24);
       text(
-        `トレーニング　H：当たり判定（${info.showBoxes ? "表示中" : "なし"}）${CHARACTERS[me.charId].moves.super ? `　G：ゲージ満タン（${info.fullGauge ? "オン" : "オフ"}）` : ""}　3：相手の動きを変える　4：CPUにする　Esc：一時停止`,
+        `トレーニング　H：当たり判定（${info.showBoxes ? "表示中" : "なし"}）${CHARACTERS[me.charId].moves.super || CHARACTERS[me.charId].buttons === 4 ? `　G：ゲージ満タン（${info.fullGauge ? "オン" : "オフ"}）` : ""}　3：相手の動きを変える　4：CPUにする　Esc：一時停止`,
         C.STAGE_WIDTH / 2,
         C.STAGE_HEIGHT - 12,
         12,
@@ -2830,7 +3040,19 @@
           ["空中コンボ", "{MEDIUM} → {DOWN}＋{SPECIAL}＋{HEAVY} → {JUMP} → {LIGHT} → {LIGHT} → {MEDIUM} → 必殺技"],
           ["コンボ補正", "連続技は2発目90%、3発目80%…とダメージが下がる"],
         ],
-        tip: "ゲージとゲージ技は、作り直して次の版で入ります。体力バーの朱色は今減った分です。",
+        tip: "体力バーの朱色は今減った分です。連続技の途中や最後に、ゲージの技も使えます（次のページ）。",
+      },
+      {
+        title: "ゲージ",
+        rows: [
+          ["{MEDIUM}＋{HEAVY}", "キャンセル（0.5本）：動きを途中で止める。停止中に押した方向へ勢いがつく"],
+          ["{SPECIAL}＋{LIGHT}＋{MEDIUM}", "1ゲージ技：出だしが無敵。連続技の締めや切り返しに。必殺技からも出せる"],
+          ["{SPECIAL}＋{MEDIUM}＋{HEAVY}", "3ゲージ技：遠くまで踏み込む大技。出だしが無敵"],
+          ["{LIGHT}＋{MEDIUM}＋{HEAVY}", "バースト（2本）：攻撃を受けている間かダウン中に、相手を吹き飛ばす"],
+          ["{SPECIAL}＋ガード", "ゲージガード：押している間ゲージが減る。相手と大きく離れ、削られない"],
+          ["ゲージの溜まり方", "攻撃を当てる・受ける・防ぐ・前に出ると溜まる。最大3本。次のラウンドに持ち越す"],
+        ],
+        tip: "何もしないで下がってばかりいると、ゲージが減ります。トレーニングでは G キーでいつも満タンにできます。",
       },
       // 4ボタンのキャラは技が多いので、通常技と必殺技の2ページ
       ...CHAR_IDS.flatMap((id) =>
@@ -2890,6 +3112,8 @@
       ["airMedium", "空中 {MEDIUM}"],
       ["airHeavy", "空中 {HEAVY}"],
       ["throw", "{LIGHT}＋{MEDIUM}"],
+      ["super1", "{SPECIAL}＋{LIGHT}＋{MEDIUM}"],
+      ["super3", "{SPECIAL}＋{MEDIUM}＋{HEAVY}"],
     ];
     const SPECIAL_ORDER4 = [["neutral", ""], ["forward", "前＋"], ["down", "{DOWN}＋"], ["back", "後ろ＋"]].flatMap(([dir, how]) =>
       [["Light", "{LIGHT}"], ["Medium", "{MEDIUM}"], ["Heavy", "{HEAVY}"]].map(([power, key]) => [dir, power, `${how}{SPECIAL}＋${key}`])
@@ -2898,7 +3122,7 @@
     const MOVE_ROLE = {
       soma: {
         standLight: "近くの最速", standMedium: "牽制と連続技", standHeavy: "長い一発", crouchLight: "最速の下段", crouchMedium: "長い下段", crouchHeavy: "ダウンさせる下段",
-        airLight: "速い。中・強にも", airMedium: "上の相手を落とす", airHeavy: "飛び込み", throw: "ガードを崩す",
+        airLight: "速い。中・強にも", airMedium: "上の相手を落とす", airHeavy: "飛び込み", throw: "ガードを崩す", super1: "無敵。締めと切り返し", super3: "無敵。一発逆転",
         shotLight: "遅い球について行く", shotMedium: "ふつうの速さ", shotHeavy: "速い球で刺す",
         rushLight: "防がれても有利", rushMedium: "当てて端へ運ぶ", rushHeavy: "当てて入れ替わる",
         riseLight: "無敵。最速", riseMedium: "無敵。遠めの跳び", riseHeavy: "無敵。空中コンボへ",
@@ -2953,12 +3177,13 @@
       rows.forEach(([key, how], r) => {
         const m = c.moves[key];
         // 必殺技は3つずつ（弱中強）で、下地の濃さを変える
-        ctx.fillStyle = !normal && Math.floor(r / 3) % 2 ? "rgba(70, 30, 24, 0.6)" : "rgba(12, 6, 10, 0.55)";
+        const isSuper = m.kind === "super";
+        ctx.fillStyle = isSuper ? "rgba(196, 44, 30, 0.35)" : !normal && Math.floor(r / 3) % 2 ? "rgba(70, 30, 24, 0.6)" : "rgba(12, 6, 10, 0.55)";
         ctx.fillRect(x, y, w, rowH - 2);
         const cy = y + rowH / 2 - 1;
         keyLine(how, x + 8, cy, 11);
         const isThrow = m.kind === "throw" || !m.damage; // 投げと、攻撃しない技（空渡り）
-        const chain = m.airChain ? "○" : key === "airMedium" ? "必殺" : key.startsWith("air") || isThrow ? "−" : m.noCancel ? "×" : "○";
+        const chain = isSuper ? `${m.cost}本` : m.airChain ? "○" : key === "airMedium" ? "必殺" : key.startsWith("air") || isThrow ? "−" : m.noCancel ? "×" : "○";
         const vals = [
           m.name,
           `${m.startup}F`,
@@ -3138,6 +3363,11 @@
           ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(0.65, state.superFreeze * 0.05)})`;
           ctx.fillRect(0, 0, C.STAGE_WIDTH, C.STAGE_HEIGHT);
         }
+        // キャンセルで止まっている間：少しだけ暗くして、使った側の勢いの向きを矢印で出す
+        if (state.cancelFreeze > 0) {
+          ctx.fillStyle = `rgba(6, 14, 34, ${Math.min(0.4, state.cancelFreeze * 0.06)})`;
+          ctx.fillRect(0, 0, C.STAGE_WIDTH, C.STAGE_HEIGHT);
+        }
         const order = state.superFreeze > 0 && state.superOwner >= 0 ? [1 - state.superOwner, state.superOwner] : [0, 1];
         // 分身（カゲ）は本人より先に、少し透けて描く
         order.forEach((i) => {
@@ -3173,6 +3403,7 @@
         drawProjectiles(state);
         if (info.showBoxes) drawBoxes(state);
         drawEffects(state);
+        drawCancelAim(state);
         drawHud(state, info.sideLabels);
         state.fighters.forEach((f, i) => drawGauge(state, f, i));
         drawCombo(state);

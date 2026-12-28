@@ -427,6 +427,13 @@
         airRiseMedium: { name: "空衝掌・追", kind: "special", startup: 7, active: 7, recovery: null, hitAdv: "down", blockAdv: -18, damage: 85, guard: "mid", hitbox: { x1: 0, x2: 78, y1: 50, y2: 205 }, push: 14, stall: "stop", lift: { up: 7, forward: 5 }, emergeInvincible: 8, landingLag: 20, airBlock: false, airHit: "down", counter: { down: 15 } },
         airRiseHeavy: { name: "空衝掌・極", kind: "special", startup: 10, active: 9, recovery: null, hitAdv: "down", blockAdv: -26, damage: 110, guard: "mid", hitbox: { x1: -12, x2: 64, y1: 40, y2: 220 }, push: 14, stall: "stop", lift: { up: 11, forward: 1.5 }, emergeInvincible: 11, landingLag: 26, airBlock: false, airHit: "down", counter: { down: 20 } },
         throw: { name: "巻き投げ", kind: "throw", startup: 5, active: 2, recovery: 22, damage: 120, hitbox: { x1: 0, x2: 52, y1: 0, y2: 150 } },
+        // ---- ゲージ技（地上だけ）。hits＝何フレーム目に何ダメージの攻撃が当たるか。最後の1発で blow の速さで吹き飛ばす。minRate＝コンボ補正でこれより下がらない（%） ----
+        // 1ゲージ：出だしが無敵の、連続技の締め・切り返し
+        super1: { name: "重環掌", kind: "super", cost: 1, freeze: 24, startup: 7, active: 22, recovery: 28, hitAdv: "down", blockAdv: -22, damage: 210, guard: "mid", hitbox: { x1: 0, x2: 96, y1: 40, y2: 150 }, push: 20, lunge: { from: 3, to: 26, speed: 4 }, emergeInvincible: 9, airBlock: false, airHit: "down", hits: [{ at: 7, damage: 50 }, { at: 16, damage: 50 }, { at: 25, damage: 110 }], minRate: 30, blow: { up: 8, forward: 7 } },
+        // 3ゲージ：遠くまで踏み込む、一発逆転の大技
+        super3: { name: "天環雷轟", kind: "super", cost: 3, freeze: 50, startup: 8, active: 41, recovery: 40, hitAdv: "down", blockAdv: -32, damage: 400, guard: "mid", hitbox: { x1: -10, x2: 118, y1: 0, y2: 190 }, push: 24, lunge: { from: 2, to: 10, speed: 15 }, emergeInvincible: 16, airBlock: false, airHit: "down", hits: [{ at: 8, damage: 40 }, { at: 15, damage: 30 }, { at: 22, damage: 30 }, { at: 29, damage: 30 }, { at: 45, damage: 270 }], minRate: 50, blow: { up: 13, forward: 8 } },
+        // バースト（共通）：のけぞり・ダウンから出す。ダメージはなく、area に入った相手を吹き飛ばす。出している間はずっと無敵
+        burst: { name: "バースト", kind: "burst", cost: 2, startup: 8, active: 6, recovery: 14, damage: 0, hitbox: null, area: { x1: -130, x2: 130, y1: -60, y2: 220 }, blow: { up: 9, forward: 10 } },
       },
     },
   };
@@ -472,6 +479,22 @@
       guarded: 20, // 技をガードしたとき（守った側。技のダメージで数える）
       guardedProjectile: 40, // 飛び道具をガードしたとき（守った側。食らったときと同じ）
     },
+    // 4ボタンのキャラのゲージ：最大 bars 本（1本＝max）。使い道が多いので溜まる量も多い。数字の意味は gauge と同じ
+    gauge4: {
+      bars: 3,
+      dealt: 150,
+      taken: 120,
+      blocked: 45,
+      guarded: 60,
+      guardedProjectile: 120,
+      gain: 3, // 前に出たときに増える量（aggressive.gain の代わり）
+      cancelledRate: 50, // キャンセルしたあと、その連続技が終わるまでの、攻めた側の溜まり方（%）
+    },
+    // キャンセル（共通）：0.5本で、攻撃・ステップ・ジャンプを途中で止める。freeze の間は画面が止まり、押した方向に勢いがつく
+    cancel: { cost: 0.5, freeze: 20, slide: 9, airForward: 7, airUp: 9, airDown: 14 },
+    // ゲージガード（共通）：必殺技ボタンを押したままガード。1フレームに drain（1本＝10000）減る。離れる距離が push %＋ pushAdd ピクセルになり、削られない
+    gaugeGuard: { drain: 42, push: 200, pushAdd: 40 },
+    burstWindow: 4, // バーストの同時押し（弱＋中＋強）のずれを、何フレームまで許すか
     superFreeze: 40, // ゲージ技を出した瞬間に、画面が止まる時間（F。暗転）
     // 消極的な動きのペナルティ：前に出ず（その場にいる・下がる・しゃがむ・バックステップ・前後に行ったり来たり）、飛び道具しか撃たない時間が
     // frames フレーム続くと、そこから every フレームごとにゲージが drain 減る。

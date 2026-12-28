@@ -341,7 +341,9 @@
       return input;
     });
     if (config.mode === "cvc") input = inputs[0];
-    if (fullGauge && SF.characters.CHARACTERS[state.fighters[0].charId].moves.super) state.fighters[0].gauge = SF.game.GAUGE_FULL;
+    if (fullGauge) state.fighters[0].gauge = SF.game.gaugeMax(state.fighters[0]);
+    // ゲージを使う練習相手（ゲージガード・バースト・ゲージ技）は、いつも満タン
+    if (useDummy && config.mode === "training" && ["attack", "gaugeGuard", "burst"].includes(SF.dummy.MODES[dummy.mode].id)) state.fighters[1].gauge = SF.game.gaugeMax(state.fighters[1]);
     SF.game.step(state, inputs);
     sound.observe(state);
 

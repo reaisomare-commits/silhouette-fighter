@@ -589,6 +589,18 @@
           tone(sfxBus, { t: t + d, type: "sine", f0: (i ? 1976 : 1480) * 2.76, dur: 0.25, vol: 0.04, rev: 0.6 });
         });
       },
+      // キャンセル：息を吸うような短い風と、高い鐘
+      cancel(t) {
+        noise(sfxBus, { t, f0: 900, f1: 5200, q: 2, attack: 0.03, dur: 0.16, vol: 0.45, rev: 0.4 });
+        tone(sfxBus, { t: t + 0.04, type: "triangle", f0: 1320, f1: 1760, dur: 0.3, vol: 0.16, rev: 0.5 });
+      },
+      // バースト：重い破裂音と、外へ広がる風
+      burst(t) {
+        tone(sfxBus, { t, f0: 140, f1: 34, dur: 0.7, vol: 0.8 });
+        sub(t, 40, 0.8, 0.6);
+        noise(crunchTo(sfxBus, 0.3, 0.7), { t, filter: "lowpass", f0: 3200, f1: 200, dur: 0.4, vol: 0.8 });
+        noise(sfxBus, { t: t + 0.05, f0: 5000, f1: 700, q: 1, dur: 0.5, vol: 0.35, rev: 0.6 });
+      },
       // ゲージ技（暗転）：大きなドンと、ためてからの刀の音
       superFlash(t) {
         tone(sfxBus, { t, f0: 90, f1: 28, dur: 1.1, vol: 0.85 });
@@ -678,7 +690,7 @@
           moveFrame: f.moveFrame,
           onGround: f.onGround,
           health: f.health,
-          gaugeFull: G().gaugeFull(f),
+          bars: Math.floor(f.gauge / G().GAUGE_FULL), // たまっている本数
           charging: f.charging,
         })),
       };
@@ -736,6 +748,7 @@
           play("hit", big / 110, attacker.charId === "kagetsu" && attacker.pose !== POSE.THROW);
         } else if (e.kind === "block") play("block");
         else if (e.kind === "superName") play("superFlash");
+        else if (e.kind === "cancel" || e.kind === "burst") play(e.kind);
         else if (e.kind === "portal") play("portal");
         else if (e.kind === "swap" || e.kind === "smoke") play("warp");
         else if (e.kind === "text") {
@@ -759,7 +772,7 @@
         const b = now.fighters[i];
         // 技を出した
         const started = b.move && (b.move !== a.move || b.moveFrame < a.moveFrame);
-        if (started && b.move !== "super") {
+        if (started && b.move !== "super" && b.move !== "burst") {
           if (b.charging) pendingCharge[i] = true;
           else swingFor(f, b.move);
         }
@@ -777,7 +790,7 @@
         }
         if (a.onGround && !b.onGround && b.pose === POSE.JUMP) play("jump");
         if (!a.onGround && b.onGround && b.pose !== POSE.DOWN && b.pose !== POSE.LAUNCH) play("land");
-        if (!a.gaugeFull && b.gaugeFull && now.phase === P.FIGHT) play("gauge");
+        if (b.bars > a.bars && now.phase === P.FIGHT) play("gauge");
       }
       prev = now;
     }

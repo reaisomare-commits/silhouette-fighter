@@ -111,6 +111,14 @@
       holdX: 0, // 押している左右（1＝右、-1＝左）。空中ガードの判定に使う
       juggle: 0, // カウンターで浮かされて、落ちるまでにあと何発当たるか
       glide: null, // 運ばれている・位置が入れ替わっている途中 { t, from, to }
+      holdSpecial: false, // このフレームで必殺技ボタンを押しているか（ゲージガードの判定に使う）
+      gaugeAct: null, // 押したキャンセル・バースト（"cancel"・"burst"）。止まっている間に押したら、動き出したときに出る
+      cancelling: null, // キャンセルで止まっている間に押した方向 { x: 1＝右・-1＝左, y: 1＝下・-1＝上 }
+      cancelCombo: false, // 今の連続技でキャンセルを使ったか（ゲージが溜まりにくくなる）
+      inertia: 0, // キャンセルでついた勢い（地上で滑る速さ。少しずつ弱まる）
+      moveChained: false, // 今の技が、前の技からのつなぎで出たか
+      hitIndex: 0, // 何回も当たる技（ゲージ技）の、今が何発目か（0から）
+      superRate: 0, // 今のゲージ技のダメージの割合（%。1発目で決めて、最後まで同じ）
       airAttackUsed: false, // このジャンプで空中攻撃を出したか
       floatLeft: 0, // このジャンプであと何フレーム浮けるか（浮遊できるキャラだけ）
       floating: false, // 浮いて止まっている最中か
@@ -165,6 +173,7 @@
       fighters: [],
       hitstop: 0, // 当たった瞬間に止まっている残りフレーム
       superFreeze: 0, // ゲージ技を出した瞬間の、画面が止まっている（暗転）残りフレーム
+      cancelFreeze: 0, // キャンセルで画面が止まっている残りフレーム
       superOwner: -1, // 暗転させたのはどちらか（0か1。描画用）
       effects: [], // 当たった火花など（描画用）
       projectiles: [], // 飛んでいる飛び道具
@@ -205,6 +214,7 @@
     state.fighters.forEach((f, i) => (f.gauge = gauges[i] || 0));
     state.hitstop = 0;
     state.superFreeze = 0;
+    state.cancelFreeze = 0;
     state.superOwner = -1;
     state.effects = [];
     state.projectiles = [];
@@ -267,6 +277,8 @@
     f.charging = !!CHARACTERS[f.charId].moves[name].charge;
     f.chargeFrames = 0;
     f.armorUsed = false;
+    f.moveChained = chain;
+    f.hitIndex = 0;
     if (isAirMove(name)) f.airAttackUsed = true;
     if (name === "airLight") f.airLights += 1;
     const am = CHARACTERS[f.charId].moves[name];
@@ -281,18 +293,159 @@
 
   // ゲージ：100倍の整数で持つ。満タンでゲージ技を出せる
   const GAUGE_FULL = BATTLE.gauge.max * 100;
+  // ゲージの最大（4ボタンのキャラは3本）と、溜まる量の表
+  const gaugeMax = (f) => (fourButtons(f) ? GAUGE_FULL * BATTLE.gauge4.bars : GAUGE_FULL);
+  const gaugeRule = (f) => (fourButtons(f) ? BATTLE.gauge4 : BATTLE.gauge);
   function gaugeFull(f) {
-    return f.gauge >= GAUGE_FULL;
+    return f.gauge >= gaugeMax(f);
   }
+  // n 本分のゲージがあるか
+  const hasBars = (f, n) => f.gauge >= n * GAUGE_FULL;
   function addGauge(f, amount) {
-    if (!CHARACTERS[f.charId].moves.super) return; // ゲージ技がまだないキャラ（ソウマ）は溜まらない
-    f.gauge = Math.min(GAUGE_FULL, f.gauge + Math.max(0, Math.floor(amount)));
+    f.gauge = Math.min(gaugeMax(f), f.gauge + Math.max(0, Math.floor(amount)));
+  }
+  // 攻めた側のゲージ。キャンセルを使った連続技の間は溜まりにくい。ゲージ技では溜まらない
+  function addAttackGauge(att, amount, name) {
+    const m = CHARACTERS[att.charId].moves[name];
+    if (name === "super" || (m && m.kind === "super")) return;
+    addGauge(att, att.cancelCombo ? (amount * BATTLE.gauge4.cancelledRate) / 100 : amount);
   }
   // 体力が減ったときのゲージ。maxHealth はその体力の持ち主の最大体力（体力の割合で溜まるので、体力の少ないキャラも同じだけ溜まる）
   function gaugeForDamage(state, att, def, dmg, name) {
     const maxHealth = CHARACTERS[def.charId].health;
-    if (name !== "super") addGauge(att, (dmg * BATTLE.gauge.dealt * 100) / maxHealth);
-    addGauge(def, (dmg * BATTLE.gauge.taken * 100) / maxHealth);
+    addAttackGauge(att, (dmg * gaugeRule(att).dealt * 100) / maxHealth, name);
+    addGauge(def, (dmg * gaugeRule(def).taken * 100) / maxHealth);
+  }
+
+  // ---- 4ボタンのキャラのゲージの使い道 ----
+  const SUPERS4 = ["super1", "super3"];
+  const HURT_POSES = new Set([POSE.HIT, POSE.LAUNCH, POSE.AIR_HIT, POSE.DOWN]);
+
+  // ゲージ技を出す。ゲージが足りなければ出ない（false）
+  function startSuper4(state, f, name, chain = false) {
+    const m = CHARACTERS[f.charId].moves[name];
+    f.buffer = null;
+    if (!hasBars(f, m.cost)) return false;
+    f.gauge -= m.cost * GAUGE_FULL;
+    f.crouching = false;
+    f.vx = 0;
+    f.superRate = 0;
+    startMove(state, f, name, chain);
+    state.superFreeze = m.freeze;
+    state.superOwner = state.fighters.indexOf(f);
+    state.effects.push({ kind: "superName", owner: state.superOwner, text: m.name, life: m.freeze + 30 });
+    return true;
+  }
+  // 今の技からゲージ技へつなげられるか：当たった（ガードされた）通常技・必殺技から。3ゲージ技は1ゲージ技からも。
+  // 相手がもう攻撃の当たらない状態（ダウンなど）なら、つなげない
+  function superCancelable(f, opp) {
+    const m = moveData(f);
+    if (!m || !f.moveHit || m.noCancel) return false;
+    if (!(GROUND_NORMALS.includes(f.move) || m.kind === "special" || (f.move === "super1" && f.buffer === "super3"))) return false;
+    return opp.pose === POSE.HIT || opp.pose === POSE.BLOCK || (opp.pose === POSE.LAUNCH && opp.juggle > 0);
+  }
+
+  // キャンセルできる状態か：攻撃（空振りも）・ステップ・ジャンプ・着地・投げたあと。やられ中・ガード硬直・掴んでいる間はできない
+  function canCancel(f) {
+    if (!fourButtons(f) || !hasBars(f, BATTLE.cancel.cost)) return false;
+    if (f.grab || f.move === "burst" || BUSY_POSES.has(f.pose)) return false;
+    // 何もしていないときに中と強が少しずれて押された：出かけた中攻撃を止めてゲージを無駄にしない
+    if (f.move && !f.moveChained && !f.moveHit && f.onGround && f.move.endsWith("Medium") && f.moveFrame <= BATTLE.throwInputWindow + 1) return false;
+    if (f.move && !f.moveChained && !f.moveHit && f.onGround && f.move.endsWith("Heavy") && f.moveFrame <= BATTLE.throwInputWindow + 1) return false;
+    return !!f.move || !!f.action || !f.onGround || f.landingTimer > 0 || f.pose === POSE.THROW;
+  }
+  // キャンセル：その場で止まり、画面が少し止まる。勢いは止まっている間に押した方向で決まる（finishCancel）
+  function startCancel(state, f) {
+    const opp = state.fighters[1 - state.fighters.indexOf(f)];
+    f.gauge -= BATTLE.cancel.cost * GAUGE_FULL;
+    record(state, f, "cancel", "uses");
+    if (opp.combo > 0) {
+      f.cancelCombo = true;
+      // 空中でやられている相手には、あと1発は当たるようにする
+      if (opp.pose === POSE.LAUNCH) opp.juggle = Math.max(1, opp.juggle);
+    }
+    f.move = null;
+    f.action = null;
+    f.stun = 0;
+    f.landingTimer = 0;
+    f.glide = null;
+    f.pushVx = 0;
+    f.crouching = false;
+    f.airAttackUsed = false;
+    f.airSpecialUsed = false;
+    f.airLights = 0;
+    f.pose = f.onGround ? POSE.STAND : POSE.JUMP;
+    f.facing = Math.sign(opp.x - f.x) || f.facing;
+    f.cancelling = { x: 0, y: 0 };
+    state.cancelFreeze = BATTLE.cancel.freeze;
+    state.effects.push({ kind: "cancel", owner: state.fighters.indexOf(f), x: f.x / S, y: f.y / S - 80, life: 34, max: 34 });
+  }
+  // 止まっている間に押した方向を覚える（最後に押していた向き）
+  function aimCancel(f, input) {
+    const x = (isDown(input, BUTTON.RIGHT) ? 1 : 0) - (isDown(input, BUTTON.LEFT) ? 1 : 0);
+    if (x) f.cancelling.x = x;
+    if (isDown(input, BUTTON.DOWN)) f.cancelling.y = 1;
+    else if (isDown(input, BUTTON.JUMP)) f.cancelling.y = -1;
+  }
+  // 停止が終わった：押した方向に勢いをつける。地上は滑り、空中は左右・上・急降下
+  function finishCancel(f) {
+    const { x, y } = f.cancelling;
+    const c = BATTLE.cancel;
+    f.cancelling = null;
+    if (f.onGround) {
+      f.vx = 0;
+      f.inertia = x * c.slide * S;
+      return;
+    }
+    if (f.buffer === "jump") f.buffer = null; // 上へ勢いをつけるために押したジャンプは、着地後のジャンプにしない
+    f.vx = x ? x * c.airForward * S : 0;
+    f.vy = y > 0 ? c.airDown * S : y < 0 ? -c.airUp * S : -3 * S;
+  }
+
+  // バースト：やられている間とダウン中に出せる（掴まれている間・体力0は出せない）
+  function canBurst(f) {
+    return fourButtons(f) && f.health > 0 && HURT_POSES.has(f.pose) && hasBars(f, CHARACTERS[f.charId].moves.burst.cost);
+  }
+  function startBurst(state, f) {
+    f.gauge -= CHARACTERS[f.charId].moves.burst.cost * GAUGE_FULL;
+    for (const k of ["stun", "juggle", "downTimer", "downFrame", "vx", "vy", "pushVx", "inertia", "landingTimer"]) f[k] = 0;
+    f.dizzy = false;
+    f.glide = null;
+    f.crouching = false;
+    startMove(state, f, "burst");
+    state.effects.push({ kind: "burst", x: f.x / S, y: f.y / S - 80, life: 34, max: 34 });
+  }
+  // バーストに当たった相手を吹き飛ばす（ダメージなし・ガードできない）。相手の飛び道具も消す
+  function checkBurst(state) {
+    state.fighters.forEach((f, i) => {
+      if (f.move !== "burst" || f.moveHit || !isActive(f)) return;
+      const m = moveData(f);
+      const opp = state.fighters[1 - i];
+      for (const p of state.projectiles) if (p.owner === 1 - i) p.dead = true;
+      const body = hurtbox(opp);
+      if (!body || !overlap(boxAt(f, m.area), body)) return;
+      const dir = Math.sign(opp.x - f.x) || f.facing;
+      f.moveHit = true;
+      record(state, f, "burst", "hits");
+      for (const k of ["stun", "juggle", "landingTimer", "pushVx", "inertia"]) opp[k] = 0;
+      opp.move = null;
+      opp.action = null;
+      opp.dive = null;
+      opp.glide = null;
+      opp.buffer = null;
+      opp.crouching = false;
+      opp.onGround = false;
+      opp.pose = POSE.AIR_HIT;
+      opp.vx = dir * m.blow.forward * S;
+      opp.vy = -m.blow.up * S;
+      state.hitstop = Math.max(state.hitstop, 12);
+    });
+  }
+
+  // ゲージガードをしているか：必殺技ボタンを押したまま、ガードの構え・ガード硬直にいる間（ゲージがあるときだけ）
+  function gaugeGuarding(f) {
+    if (!fourButtons(f) || !f.holdSpecial || f.gauge <= 0) return false;
+    return f.pose === POSE.BLOCK || f.pose === POSE.GUARD_STAND || f.pose === POSE.GUARD_CROUCH;
   }
 
   // ゲージ技を出す：ゲージを全部使い、画面を少し止める（暗転）。相手の足元に出る技は、ここで場所を決める
@@ -340,7 +493,6 @@
   //     下がっても基準は下がらないので、下がってから戻っただけでは数え直しにならない（大きく下がったときは、基準を BATTLE.passive.back ピクセル前まで下げる）
   //   ボーナス：advance がこのラウンドの一番大きい値を BATTLE.aggressive.distance ピクセル更新するたびにゲージが gain 増える
   function updatePassive(state, f, opp) {
-    if (!CHARACTERS[f.charId].moves.super) return;
     const P = BATTLE.passive;
     const A = BATTLE.aggressive;
     const toward = f.lastToward || f.facing;
@@ -356,7 +508,7 @@
     const unit = A.distance * S;
     while (f.advance >= f.advanceBest + unit) {
       f.advanceBest += unit;
-      addGauge(f, A.gain * 100);
+      addGauge(f, (fourButtons(f) ? BATTLE.gauge4.gain : A.gain) * 100);
     }
 
     // 消極的ペナルティ
@@ -506,6 +658,7 @@
   function hovering(f) {
     const m = moveData(f);
     if (!m || f.onGround) return false;
+    if (f.move === "burst") return true;
     return (!!m.stall && f.moveFrame < m.startup) || (!!m.fly && f.moveFrame <= m.fly.to);
   }
 
@@ -580,7 +733,14 @@
     // IとOを（ほぼ）同時に押したらゲージ技。ゲージが満タンでないときは、ふつうに強攻撃・必殺技として扱う
     //   分身（カゲ）がいる間は、ゲージがなくても I＋O で入れ替え
     const superPress = (gaugeFull(f) || !!f.clone) && CHARACTERS[f.charId].moves.super && ((heavy && f.specialAge <= win) || (special && f.heavyAge <= win));
-    if (fourButtons(f)) {
+    const gaugeAct = fourButtons(f) ? gaugePress4(f, input, { light, medium, heavy, special }) : null;
+    if (gaugeAct === "burst" || gaugeAct === "cancel") {
+      // すぐに出す（当たった瞬間に止まっている間なら、動き出したとき）。このあとに押したボタンは別に覚える
+      f.gaugeAct = gaugeAct;
+      f.buffer = null;
+    } else if (gaugeAct) {
+      f.buffer = gaugeAct;
+    } else if (fourButtons(f)) {
       const attack = pressed4(f, input, { light, medium, heavy, special });
       if (attack) {
         f.buffer = attack;
@@ -603,6 +763,26 @@
     else if (justPressed(input, f.prevInput, BUTTON.JUMP)) f.buffer = "jump";
     else if (dash) f.buffer = dash;
     if (f.buffer !== oldBuffer) f.bufferAge = 0;
+  }
+
+  // ゲージを使う同時押し（4ボタンのキャラ）："burst"・"cancel"・"super1"・"super3"。押していない・ゲージが足りないときは null（ふつうの攻撃になる）
+  //   弱＋中＋強（やられ中）＝バースト、必殺技＋中＋強＝3ゲージ技、必殺技＋弱＋中＝1ゲージ技、中＋強＝キャンセル
+  function gaugePress4(f, input, p) {
+    if (!(p.light || p.medium || p.heavy || p.special)) return null;
+    // 弱＋中は投げとして受け取ったあとかもしれないので、投げを押した時間も見る
+    const light = Math.min(f.lightAge, f.throwPressAge);
+    const medium = Math.min(f.mediumAge, f.throwPressAge);
+    const win = BATTLE.throwInputWindow;
+    let act = null;
+    if (HURT_POSES.has(f.pose)) {
+      if (Math.max(light, medium, f.heavyAge) <= BATTLE.burstWindow && canBurst(f)) act = "burst";
+    } else if (isDown(input, BUTTON.SPECIAL)) {
+      if (!f.onGround) return null;
+      if (Math.max(medium, f.heavyAge) <= win && hasBars(f, 3)) act = "super3";
+      else if (Math.max(light, medium) <= win && hasBars(f, 1)) act = "super1";
+    } else if (Math.max(f.mediumAge, f.heavyAge) <= win && canCancel(f)) act = "cancel";
+    if (act) f.lightAge = f.mediumAge = f.heavyAge = f.throwPressAge = 99;
+    return act;
   }
 
   // 4ボタンのキャラが、このフレームに押した攻撃（先行入力に覚える名前）。押していなければ null
@@ -652,6 +832,17 @@
 
     // 攻撃・ジャンプ・2回押しは先行入力として覚える（動けるならこのフレームですぐ出る）
     registerPresses(f, input);
+    f.holdSpecial = isDown(input, BUTTON.SPECIAL);
+    if (f.gaugeAct) {
+      const act = f.gaugeAct;
+      f.gaugeAct = null;
+      if (act === "cancel" ? canCancel(f) : canBurst(f)) {
+        if (act === "cancel") startCancel(state, f);
+        else startBurst(state, f);
+        f.prevInput = input;
+        return;
+      }
+    }
     if (f.buffTimer > 0) f.buffTimer -= 1;
     if (f.swapCool > 0) f.swapCool -= 1;
     // 分身（カゲ）がいる間の I＋O は入れ替え。ガード中・攻撃を受けている間・投げている間はできない（入力は捨てる）
@@ -677,12 +868,21 @@
         startHeadMove(state, f, CHARACTERS[f.charId].moves[name]);
       }
     }
-    const wantAttack = ["light", "medium", "heavy", "special", "throw", "super"].includes(f.buffer) || SPECIALS4.includes(f.buffer) ? f.buffer : null;
+    const wantAttack = ["light", "medium", "heavy", "special", "throw", "super", ...SUPERS4].includes(f.buffer) || SPECIALS4.includes(f.buffer) ? f.buffer : null;
     const wantJump = f.buffer === "jump";
     const doubleForward = f.buffer === "dashForward";
     const doubleBack = f.buffer === "dashBack";
 
-    if (f.pose === POSE.THROWN) {
+    if (f.move === "burst") {
+      // バースト：その場で光る。空中なら終わるまで浮いている
+      f.vx = 0;
+      f.vy = 0;
+      f.moveFrame += 1;
+      if (f.moveFrame > moveTotal(moveData(f))) {
+        f.move = null;
+        f.pose = f.onGround ? POSE.STAND : POSE.JUMP;
+      }
+    } else if (f.pose === POSE.THROWN) {
       // 掴まれている。U＋Iを押したら投げ抜け（決まるのは投げの処理で）
       f.vx = 0;
       if (f.buffer === "throw") f.techInput = true;
@@ -719,6 +919,10 @@
       // IかOを押した直後にもう片方を押したとき（出かけた技がまだ当たっていない）は、出かけた技は出なかったことにする
       if (!f.moveHit && f.moveFrame <= BATTLE.throwInputWindow + 1) record(state, f, f.move, "uses", -1);
       startSuper(state, f, true);
+    } else if (f.onGround && f.move && SUPERS4.includes(f.buffer) && ((!f.moveHit && f.moveFrame <= BATTLE.throwInputWindow + 1 && moveData(f).kind !== "super") || superCancelable(f, state.fighters[1 - state.fighters.indexOf(f)]))) {
+      // ゲージ技：当たった技からつなげる。ボタンが少しずれて出かけた技は、出なかったことにする
+      if (!f.moveHit) record(state, f, f.move, "uses", -1);
+      startSuper4(state, f, f.buffer, f.moveHit);
     } else if (f.onGround && f.move && f.charging && isDown(input, BUTTON.SPECIAL) && f.chargeFrames < moveData(f).charge.max) {
       // ためる技：ボタンを押している間は、出る前の構えのまま止まってためる（離したら出る）
       f.chargeFrames += 1;
@@ -768,6 +972,12 @@
         groundControl();
       } else {
         f.moveFrame += 1;
+        // 何回も当たる技（ゲージ技）：次の攻撃が当たるようになる
+        const nextHit = m.hits ? m.hits.findIndex((h) => h.at === f.moveFrame) : -1;
+        if (nextHit > 0) {
+          f.hitIndex = nextHit;
+          f.moveHit = false;
+        }
         if (m.projectile && f.moveFrame === m.startup) spawnProjectile(state, f, m);
         // 頭の技（ムクロ）：発生のフレームに頭が動き出す
         if (f.moveFrame === m.startup) startHeadMove(state, f, m);
@@ -844,6 +1054,8 @@
         startMove(state, f, name);
         f.airSpecialUsed = true;
       }
+    } else if (SUPERS4.includes(wantAttack)) {
+      // ゲージ技は地上だけ。着地したら出る
     } else if (fourButtons(f) && wantAttack && !f.airAttackUsed) {
       startMove(state, f, normalName("air", wantAttack === "throw" ? "medium" : wantAttack)); // 空中で弱＋中は中攻撃になる
     } else if ((wantAttack === "light" || wantAttack === "heavy" || wantAttack === "throw") && !f.airAttackUsed) {
@@ -892,6 +1104,8 @@
         f.vx = forward ? f.facing * st.jumpForward : back ? -f.facing * st.jumpForward : 0;
         f.pose = POSE.JUMP;
         f.floatLeft = st.float ? st.float.frames : 0;
+      } else if (SUPERS4.includes(wantAttack)) {
+        startSuper4(state, f, wantAttack);
       } else if (wantAttack === "super") {
         startSuper(state, f);
       } else if (wantAttack === "throw") {
@@ -971,8 +1185,10 @@
       f.vy += st.gravity;
     }
 
-    f.x += f.vx + f.pushVx;
+    f.x += f.vx + f.pushVx + f.inertia;
+    f.inertia = Math.trunc((f.inertia * 9) / 10);
     f.y += f.vy;
+    if (gaugeGuarding(f)) f.gauge = Math.max(0, f.gauge - BATTLE.gaugeGuard.drain);
     // 押し返しは毎フレーム弱まる
     f.pushVx = Math.trunc((f.pushVx * 4) / 5);
 
@@ -1155,6 +1371,7 @@
   function hurtbox(f) {
     if (f.pose === POSE.DOWN || f.pose === POSE.AIR_HIT || f.pose === POSE.THROWN) return null;
     if (f.pose === POSE.LAUNCH && f.juggle <= 0) return null;
+    if (f.move === "burst") return null;
     if (backstepInvincible(f) || stepInvincible(f) || f.action === POSE.WARP || superInvincible(f) || holdingSlam(f) || diveInvincible(f) || emergeInvincible(f)) return null;
     const w = CHARACTERS[f.charId].width;
     const x = f.x / S;
@@ -1203,6 +1420,7 @@
   // 同時に当たったときの強さ。強い方だけが当たり、同じなら相打ち（投げ＜弱＜強・必殺技）
   function hitRank(name) {
     if (name === "throw") return 0;
+    if (SUPERS4.includes(name)) return 3;
     if (name === "standLight" || name === "crouchLight" || name === "airLight") return 1;
     if (name === "standMedium" || name === "crouchMedium" || name === "airMedium") return 1.5;
     return 2;
@@ -2002,7 +2220,13 @@
       state.effects.push({ kind: "text", text: "隙狩り！", x: def.x / S, y: def.y / S - 190, life: 45 });
     }
     def.combo += 1;
-    const rate = comboRate(def.combo);
+    let rate = comboRate(def.combo);
+    const mv = CHARACTERS[att.charId].moves[name];
+    if (mv && mv.hits) {
+      // 何回も当たるゲージ技：1発目で割合を決めて、最後まで同じ。minRate より下がらない
+      if (!att.superRate) att.superRate = Math.max(rate, mv.minRate);
+      rate = att.superRate;
+    }
     const dmg = Math.floor((amount * rate) / 100);
     const before = def.health;
     def.health = Math.max(0, def.health - dmg);
@@ -2024,6 +2248,7 @@
   function hitstopOf(charId, name, blocked) {
     if (CHARACTERS[charId].buttons !== 4) return blocked ? BATTLE.hitstopBlock : BATTLE.hitstopHit;
     const h = BATTLE.hitstop4;
+    if (SUPERS4.includes(name)) return h.hitSpecial;
     if (CHARACTERS[charId].moves[name].kind === "special") return blocked ? h.blockSpecial : h.hitSpecial;
     return (blocked ? h.block : h.hit)[strengthOf(name)];
   }
@@ -2054,8 +2279,13 @@
     if (multi) proj.cooldown = multi.interval;
     // 何回も当たる飛び道具は、最後の1発より前はダウンさせず、押す距離も小さい
     const midMulti = multi && proj.hitsLeft > 0;
-    const hitAdv = midMulti ? multi.hitAdv : m.hitAdv;
-    const pushPx = midMulti ? multi.push : m.push;
+    // 何回も当たるゲージ技（ソウマ）の、最後より前の1発か
+    const midSuper = !!m.hits && att.hitIndex < m.hits.length - 1;
+    const power = m.hits ? m.hits[att.hitIndex].damage : m.damage;
+    const hitAdv = midMulti ? multi.hitAdv : midSuper ? 0 : m.hitAdv;
+    // ゲージガードは、ふつうのガードより大きく離れる
+    const gg = blocked && gaugeGuarding(def);
+    const pushPx = midMulti ? multi.push : midSuper ? 4 : gg ? (m.push * BATTLE.gaugeGuard.push) / 100 + BATTLE.gaugeGuard.pushAdd : m.push;
     // のけぞり・ガード硬直の長さは、硬直差がそのとおりになるように決める。
     // 空中攻撃は「着地して着地硬直が終わるまで」を数え、低い所で当てたときに表どおりになる
     const base = proj
@@ -2097,25 +2327,28 @@
         def.vy = Math.min(def.vy, -2 * S);
       }
       // ガードさせた側もゲージが少し溜まる（ゲージ技では溜まらない）
-      if (moveName !== "super") addGauge(att, (m.damage * BATTLE.gauge.blocked * 100) / CHARACTERS[def.charId].health);
+      addAttackGauge(att, (power * gaugeRule(att).blocked * 100) / CHARACTERS[def.charId].health, moveName);
       // ガードした側も溜まる。飛び道具（冥府球も）をガードしたときは、食らったときと同じだけ
-      addGauge(def, (m.damage * (proj ? BATTLE.gauge.guardedProjectile : BATTLE.gauge.guarded) * 100) / CHARACTERS[def.charId].health);
+      //   ゲージガードでは溜まらない
+      if (!gg) addGauge(def, (power * (proj ? gaugeRule(def).guardedProjectile : gaugeRule(def).guarded) * 100) / CHARACTERS[def.charId].health);
       // 必殺技はガードされても少しだけ体力が減る（削り）
-      if (m.kind === "special") {
-        const chip = Math.min(def.health, Math.floor((m.damage * BATTLE.chipRate) / 100));
+      //   ゲージガードなら減らない
+      if ((m.kind === "special" || m.kind === "super") && !gg) {
+        const chip = Math.min(def.health, Math.floor((power * BATTLE.chipRate) / 100));
         def.health -= chip;
         record(state, att, moveName, "damage", chip);
       }
-      state.hitstop = Math.max(state.hitstop, hitstopOf(att.charId, moveName, true));
-      state.effects.push({ kind: "block", x: fx, y: fy, life: 12 });
+      state.hitstop = Math.max(state.hitstop, midSuper ? 4 : hitstopOf(att.charId, moveName, true));
+      state.effects.push({ kind: "block", x: fx, y: fy, life: 12, gauge: gg });
     } else {
       const ch = counter && m.counter ? m.counter : null;
-      const damage = ch ? Math.floor((m.damage * BATTLE.counterRate) / 100) : m.damage;
+      const damage = ch ? Math.floor((m.damage * BATTLE.counterRate) / 100) : power;
       record(state, att, moveName, "damage", dealDamage(state, att, def, damage, backstepPunishable(def), moveName));
       const juggled = def.pose === POSE.LAUNCH; // 浮かされていたところに当たった（次の着地でダウン）
       const juggleLeft = juggled ? def.juggle - 1 : 0; // このあとまだ何発当たるか
       def.juggle = 0;
       def.glide = null;
+      def.inertia = 0;
       releaseGrab(state, def);
       def.move = null;
       def.action = null;
@@ -2123,10 +2356,26 @@
       def.dizzy = false;
       def.landingTimer = 0;
       def.buffer = null; // 当たる前の入力は捨てる（のけぞり中に押したものは出る）
-      state.hitstop = Math.max(state.hitstop, hitstopOf(att.charId, moveName, false) + (ch ? BATTLE.hitstop4.counter : 0));
+      state.hitstop = Math.max(state.hitstop, midSuper ? 5 : m.hits ? 22 : hitstopOf(att.charId, moveName, false) + (ch ? BATTLE.hitstop4.counter : 0));
       state.effects.push({ kind: "hit", x: fx, y: fy, life: 14, counter: !!ch });
       if (ch) state.effects.push({ kind: "text", text: "カウンター！", x: def.x / S, y: def.y / S - 190, life: 45, counter: true });
-      if (ch && ch.float && def.health > 0) {
+      if (midSuper && !def.onGround && def.health > 0) {
+        // ゲージ技の途中の1発を空中で受けたら、次の1発も当たるように、その場に浮かせる
+        def.pose = POSE.LAUNCH;
+        def.juggle = 1;
+        def.stun = 0;
+        def.crouching = false;
+        def.vy = -3 * S;
+        def.vx = dir * 2 * S;
+      } else if (m.blow && !midSuper) {
+        // ゲージ技の最後の1発：大きく吹き飛ばしてダウン
+        def.pose = POSE.LAUNCH;
+        def.stun = 0;
+        def.crouching = false;
+        def.onGround = false;
+        def.vy = -m.blow.up * S;
+        def.vx = dir * m.blow.forward * S;
+      } else if (ch && ch.float && def.health > 0) {
         // カウンターで浮かせる：落ちるまでにもう1発当たる
         def.pose = POSE.LAUNCH;
         def.juggle = 1;
@@ -2268,6 +2517,7 @@
   // 同時に当たったら強い方だけが当たる（弱と強なら強）。同じ強さなら両方当たる（相打ち）。
   // 打撃が先で、そのあと投げ。打撃を受けた側の投げは出ない（投げと攻撃が同時なら攻撃が勝つ）
   function checkHits(state) {
+    checkBurst(state);
     const hits = [];
     for (let i = 0; i < 2; i++) {
       const att = state.fighters[i];
@@ -2640,6 +2890,20 @@
       return state;
     }
 
+    // キャンセルした瞬間も少し止まる。止まっている間に押した方向に、動き出すとき勢いがつく
+    if (state.cancelFreeze > 0) {
+      state.cancelFreeze -= 1;
+      state.fighters.forEach((f, i) => {
+        const input = inputs[i] | 0;
+        registerPresses(f, input);
+        f.prevInput = input;
+        if (!f.cancelling) return;
+        aimCancel(f, input);
+        if (state.cancelFreeze === 0) finishCancel(f);
+      });
+      return state;
+    }
+
     // 戦っている間だけ操作できる
     const fighting = r.phase === PHASE.FIGHT;
     const [a, b] = state.fighters;
@@ -2653,6 +2917,7 @@
       if (f.pose !== POSE.HIT && f.pose !== POSE.LAUNCH && f.pose !== POSE.AIR_HIT && f.pose !== POSE.DOWN && f.pose !== POSE.THROWN) {
         f.combo = 0;
         f.comboDamage = 0;
+        state.fighters[1 - state.fighters.indexOf(f)].cancelCombo = false;
       }
     }
     // 影縫い：動く前の位置で、相手の技の影縫い範囲に体が入っているか
@@ -2735,6 +3000,11 @@
     moveData,
     gaugeFull,
     GAUGE_FULL,
+    gaugeMax,
+    hasBars,
+    gaugeGuarding,
+    canCancel,
+    canBurst,
     superInvincible,
     diveInvincible,
     cancelAllActive,

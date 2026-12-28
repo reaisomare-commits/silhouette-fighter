@@ -12,11 +12,13 @@
     { id: "attack", label: "攻撃をくり返す" },
     { id: "jump", label: "ジャンプをくり返す" },
     { id: "guardAir", label: "ジャンプして空中ガード" },
+    { id: "gaugeGuard", label: "ゲージガード" },
+    { id: "burst", label: "連続技をバースト" },
   ];
 
   // 攻撃をくり返すときの順番
   const PATTERN = ["light", "heavy", "crouchLight", "crouchHeavy", "jumpLight", "jumpHeavy", "special", "crouchSpecial", "throw"];
-  const PATTERN4 = ["light", "medium", "heavy", "crouchLight", "crouchMedium", "crouchHeavy", "jumpLight", "jumpMedium", "jumpHeavy", "shotLight", "shotMedium", "shotHeavy", "rushLight", "rushMedium", "rushHeavy", "riseLight", "riseMedium", "riseHeavy", "feintLight", "feintMedium", "feintHeavy", "throw",
+  const PATTERN4 = ["light", "medium", "heavy", "crouchLight", "crouchMedium", "crouchHeavy", "jumpLight", "jumpMedium", "jumpHeavy", "shotLight", "shotMedium", "shotHeavy", "rushLight", "rushMedium", "rushHeavy", "riseLight", "riseMedium", "riseHeavy", "feintLight", "feintMedium", "feintHeavy", "throw", "super1", "super3",
     "airShotLight", "airShotMedium", "airShotHeavy", "airRushLight", "airRushMedium", "airRushHeavy", "airRiseLight", "airRiseMedium", "airRiseHeavy"]; // 4ボタンのキャラ
   const CYCLE = 75; // 1つの技を出してから次の技までのフレーム
   const NEAR = 120; // これより離れていたら歩いて近づく（ピクセル）
@@ -41,6 +43,9 @@
     // 相手が技を出している間（とガード中）だけ後ろを押す。押しっぱなしだと端まで下がってしまうため
     const threatened = opp.move !== null || me.pose === SF.game.POSE.BLOCK;
 
+    if (mode === "gaugeGuard") return threatened ? back | BUTTON.SPECIAL : 0;
+    // 3発目を受けたらバースト
+    if (mode === "burst") return me.combo >= 3 && state.frame % 2 === 0 ? BUTTON.LIGHT | BUTTON.MEDIUM | BUTTON.HEAVY : 0;
     if (mode === "guardStand") return threatened ? back : 0;
     if (mode === "guardTech") {
       // 掴まれたらすぐ投げと同じ同時押し（押しっぱなしでは出ないので、1フレームおきに押す）
@@ -58,6 +63,8 @@
     const k = d.t % CYCLE;
     const pattern = SF.characters.CHARACTERS[me.charId].buttons === 4 ? PATTERN4 : PATTERN;
     const kind = pattern[Math.floor(d.t / CYCLE)];
+    // 長い技（ゲージ技）がまだ終わっていなければ、終わるまで待つ
+    if (k === 0 && me.move) return 0;
     // 次の技を出す前に、離れていたら歩いて近づく
     if (k === 0 && dist > (kind === "throw" ? THROW_NEAR : NEAR)) return forward;
 
@@ -87,6 +94,10 @@
         return BUTTON.DOWN | (k >= 2 && k < 4 ? BUTTON.LIGHT : 0);
       case "crouchHeavy":
         return BUTTON.DOWN | (k >= 2 && k < 4 ? BUTTON.HEAVY : 0);
+      case "super1":
+        return k < 2 ? BUTTON.SPECIAL | BUTTON.LIGHT | BUTTON.MEDIUM : 0;
+      case "super3":
+        return k < 2 ? BUTTON.SPECIAL | BUTTON.MEDIUM | BUTTON.HEAVY : 0;
       case "special":
         return k < 2 ? BUTTON.SPECIAL : 0;
       case "crouchSpecial":
