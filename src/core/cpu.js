@@ -10,7 +10,7 @@
 (function (root) {
   const SF = (root.SF = root.SF || {});
   const { BUTTON } = SF.input;
-  const { CHARACTERS } = SF.characters;
+  const { CHARACTERS, throwButtons } = SF.characters;
   const S = SF.constants.SCALE;
 
   // 強さの数字。調整するときはここを書き換える（確率は%）
@@ -35,6 +35,14 @@
   // 連続技のつなぎ方。始めの技ごとに、そのあと押すボタンの順番
   //   "light"＝U、"heavy"＝I、"special"＝O、"crouchSpecial"＝S+O（しゃがみ技からはS押しっぱなし）
   const COMBOS = {
+    // ソウマ（4ボタン）：弱 → 弱 → 中 → 強 → 必殺＋中。しゃがみは下段でつないで足払いでダウン
+    soma: {
+      standLight: ["light", "medium", "heavy", "specialMedium"],
+      standMedium: ["heavy", "specialMedium"],
+      standHeavy: ["specialMedium"],
+      crouchLight: ["crouchLight", "crouchMedium", "crouchHeavy"],
+      crouchMedium: ["specialMedium"],
+    },
     kagetsu: {
       standLight: ["heavy", "special"], // 柄打ち → 大振り斬り → 飛刃
       standHeavy: ["special"], // 大振り斬り → 飛刃（隙が少ないので、ガードされても出す）
@@ -69,12 +77,18 @@
   };
   // ガードされても続ける連続技（隙の少ないキャンセル）。カゲツの大振り斬り → 飛刃
   const BLOCK_COMBOS = {
+    soma: { standMedium: ["specialLight"], crouchMedium: ["specialLight"] },
     kagetsu: { standHeavy: ["special"] },
   };
 
   // 様子見のときに選ぶ行動と、その選びやすさ（重み）。距離は「近い・中くらい・遠い」の3つ
   //   近い＝弱攻撃が届く、中くらい＝強攻撃が届く、遠い＝それより外
   const PLANS = {
+    soma: {
+      near: { light: 25, crouchLight: 20, throw: 20, crouchMedium: 10, back: 12, wait: 13 },
+      mid: { medium: 20, crouchMedium: 20, heavy: 12, specialMedium: 5, forward: 20, specialLight: 8, wait: 15 },
+      far: { specialLight: 30, forward: 35, dash: 12, jump: 8, wait: 15 },
+    },
     kagetsu: {
       near: { light: 30, crouchLight: 20, throw: 20, crouchHeavy: 10, back: 12, wait: 8 },
       mid: { heavy: 35, forward: 25, crouchHeavy: 10, special: 10, wait: 15, back: 5 },
@@ -336,7 +350,15 @@
   }
 
   function buttonFor(kind) {
-    return { light: BUTTON.LIGHT, heavy: BUTTON.HEAVY, special: BUTTON.SPECIAL }[kind];
+    return {
+      light: BUTTON.LIGHT,
+      medium: BUTTON.MEDIUM,
+      heavy: BUTTON.HEAVY,
+      special: BUTTON.SPECIAL,
+      specialLight: BUTTON.SPECIAL | BUTTON.LIGHT,
+      specialMedium: BUTTON.SPECIAL | BUTTON.MEDIUM,
+      specialHeavy: BUTTON.SPECIAL | BUTTON.HEAVY,
+    }[kind];
   }
 
   // このフレームのCPUの入力を作る。index はCPUが何番目のキャラか
@@ -390,7 +412,7 @@
         cpu.grabbed = state.frame;
         cpu.techAt = cpu.stance === "tech" ? state.frame + 2 + SF.rng.nextInt(cpu.rng, 5) : -1;
       }
-      if (state.frame === cpu.techAt) out = BUTTON.LIGHT | BUTTON.HEAVY;
+      if (state.frame === cpu.techAt) out = throwButtons(me.charId);
       return finish(cpu, out);
     }
     cpu.grabbed = 0;
@@ -453,6 +475,7 @@
           if (next === "super") cpu.queue.push(down, down | SUPER);
           else if (next === "crouchSpecial") cpu.queue.push(BUTTON.DOWN, BUTTON.DOWN | BUTTON.SPECIAL);
           else if (next === "crouchLight") cpu.queue.push(BUTTON.DOWN, BUTTON.DOWN | BUTTON.LIGHT);
+          else if (next === "crouchMedium") cpu.queue.push(BUTTON.DOWN, BUTTON.DOWN | BUTTON.MEDIUM);
           else if (next === "crouchHeavy") cpu.queue.push(BUTTON.DOWN, BUTTON.DOWN | BUTTON.HEAVY);
           else if (next === "special") cpu.queue.push(0, BUTTON.SPECIAL); // O は S を離して（S＋O の対空技にならないように）
           else cpu.queue.push(0, buttonFor(next));
@@ -548,6 +571,7 @@
       if (cpu.antiAirOk && o.vy > -4 * S) {
         cpu.antiAirOk = false;
         cpu.hold = 0;
+        if (CHARACTERS[me.charId].buttons === 4) return finish(cpu, buttonFor("specialHeavy"));
         cpu.queue.push(BUTTON.DOWN | BUTTON.SPECIAL);
         return finish(cpu, BUTTON.DOWN);
       }
@@ -602,7 +626,7 @@
         if (chance(cpu, lv.superUse / 2)) return finish(cpu, SUPER);
       }
     }
-    if (!free) return finish(cpu, cpu.hold & ~(BUTTON.LIGHT | BUTTON.HEAVY | BUTTON.SPECIAL));
+    if (!free) return finish(cpu, cpu.hold & ~(BUTTON.LIGHT | BUTTON.MEDIUM | BUTTON.HEAVY | BUTTON.SPECIAL));
 
     // 学習AIのひとまとまりの攻め（起き攻め・ダッシュからの崩し）の続き
     if (cpu.macro) {
@@ -735,6 +759,7 @@
       plan = pick(cpu, plans[band]);
       // 飛刃は画面に1つまで
       if (plan === "special" && state.projectiles.some((p) => p.owner === index)) plan = "forward";
+      if (plan === "specialLight" && state.projectiles.some((p) => p.owner === index)) plan = "forward";
       // コマンド投げ（ゴウの岩落とし）は届く距離でだけ
       const spm = st.moves.special;
       if (plan === "special" && spm.kind === "throw" && dist > reachOf(me, opp, "special") + 4) plan = "forward";
@@ -777,10 +802,16 @@
         }
         return finish(cpu, buttonFor(plan));
       case "light":
+      case "medium":
       case "heavy":
+      case "specialLight":
+      case "specialMedium":
         return finish(cpu, buttonFor(plan));
       case "crouchLight":
         cpu.queue.push(BUTTON.DOWN | BUTTON.LIGHT, BUTTON.DOWN);
+        return finish(cpu, BUTTON.DOWN);
+      case "crouchMedium":
+        cpu.queue.push(BUTTON.DOWN | BUTTON.MEDIUM, BUTTON.DOWN);
         return finish(cpu, BUTTON.DOWN);
       case "crouchHeavy":
         cpu.queue.push(BUTTON.DOWN | BUTTON.HEAVY, BUTTON.DOWN);
@@ -789,7 +820,7 @@
         cpu.queue.push(BUTTON.DOWN | BUTTON.SPECIAL, BUTTON.DOWN);
         return finish(cpu, BUTTON.DOWN);
       case "throw":
-        return finish(cpu, BUTTON.LIGHT | BUTTON.HEAVY);
+        return finish(cpu, throwButtons(me.charId));
       case "forward":
         cpu.hold = forward;
         return finish(cpu, forward);
@@ -941,7 +972,7 @@
   // holdJump＝浮くために、ジャンプのキーを押しっぱなしにしてよい
   function finish(cpu, out, holdJump = false) {
     out &= ~(cpu.noGuard || 0);
-    const taps = BUTTON.LIGHT | BUTTON.HEAVY | BUTTON.SPECIAL | (holdJump ? 0 : BUTTON.JUMP);
+    const taps = BUTTON.LIGHT | BUTTON.MEDIUM | BUTTON.HEAVY | BUTTON.SPECIAL | (holdJump ? 0 : BUTTON.JUMP);
     if (out & cpu.prev & taps) {
       // 押しっぱなしになってしまうので、このフレームは離して次のフレームで押し直す
       cpu.queue.unshift(out);

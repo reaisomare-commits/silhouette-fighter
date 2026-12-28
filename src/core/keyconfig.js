@@ -13,6 +13,7 @@
     { id: "DOWN", label: "しゃがみ", button: BUTTON.DOWN },
     { id: "JUMP", label: "ジャンプ", button: BUTTON.JUMP },
     { id: "LIGHT", label: "弱攻撃", button: BUTTON.LIGHT },
+    { id: "MEDIUM", label: "中攻撃", button: BUTTON.MEDIUM },
     { id: "HEAVY", label: "強攻撃", button: BUTTON.HEAVY },
     { id: "SPECIAL", label: "必殺技", button: BUTTON.SPECIAL },
   ];
@@ -23,8 +24,9 @@
     DOWN: "KeyS",
     JUMP: "Space",
     LIGHT: "KeyU",
-    HEAVY: "KeyI",
-    SPECIAL: "KeyO",
+    MEDIUM: "KeyI",
+    HEAVY: "KeyO",
+    SPECIAL: "KeyP",
   });
 
   const defaults = () => Object.assign({}, DEFAULTS);

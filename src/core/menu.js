@@ -52,8 +52,10 @@
     ],
   };
 
+  // 今選べるキャラ（4ボタンで作り直したもの。SF.characters.roster）
+  const active = () => SF.characters.roster.active;
   // 選べるキャラ。隠しキャラ（カゲ）は解禁するまで出さない
-  const charIds = (menu) => Object.keys(SF.characters.CHARACTERS).filter((id) => !SF.characters.CHARACTERS[id].hidden || (menu && menu.unlocked));
+  const charIds = (menu) => active().filter((id) => !SF.characters.CHARACTERS[id].hidden || (menu && menu.unlocked));
 
   // 隠しキャラの解禁：タイトル画面にいる間、夕日が SUNSET_FRAMES かけて沈む（メニューを操作していても数える。タイトルを離れたら最初から）。
   // 沈み切ると真ん中に影が現れ、クリックするか決定キーを押すと解禁
@@ -61,7 +63,7 @@
   // 夕日の沈み具合（0〜1）
   const sunset = (menu) => Math.min(1, menu.titleFrames / SUNSET_FRAMES);
   // 影が現れていて、まだ解禁していないか
-  const kageReady = (menu) => !menu.unlocked && menu.screen === SCREEN.TITLE && menu.titleFrames >= SUNSET_FRAMES;
+  const kageReady = (menu) => active().includes("kage") && !menu.unlocked && menu.screen === SCREEN.TITLE && menu.titleFrames >= SUNSET_FRAMES;
   // 1フレーム進める（main.js が毎フレーム呼ぶ）
   function tick(menu) {
     if (menu.screen === SCREEN.TITLE) menu.titleFrames += 1;
@@ -75,17 +77,20 @@
     menu.unlockFlash = 240;
     return true;
   }
-  const levelCount = () => SF.cpu.LEVELS.length;
+  // 選べる強さ。学習AIは、学習データのないキャラ（4ボタンで作り直している途中のキャラ）には出さない
+  const levels = () => (active().every((id) => SF.characters.LEGACY_IDS.includes(id)) ? SF.cpu.LEVELS : SF.cpu.LEVELS.filter((lv) => !lv.learned));
+  const levelCount = () => levels().length;
 
   // トレーニングの相手の動き：練習相手（SF.dummy の動き）のあとに、CPUの強さが並ぶ
   function partners() {
     const list = SF.dummy ? SF.dummy.MODES.map((m, i) => ({ dummy: i, label: m.label })) : [];
-    SF.cpu.LEVELS.forEach((lv, i) => list.push({ level: i, label: `CPU ${lv.label}` }));
+    levels().forEach((lv, i) => list.push({ level: i, label: `CPU ${lv.label}` }));
     return list;
   }
 
   // unlocked＝隠しキャラを解禁しているか（このブラウザに保存してある値を main.js が渡す）
   function createMenu(unlocked = false) {
+    const [first, second = first] = active(); // はじめに選ばれているキャラ
     return {
       screen: SCREEN.TITLE,
       titleFrames: 0, // タイトル画面にいるフレーム数（夕日が沈む）
@@ -95,8 +100,8 @@
       cursor: 0, // キャラ選択画面で選んでいる行
       // 前に選んだものを覚えておく（もどってきても選び直さなくてよい）
       picks: {
-        versus: { type: 0, chars: ["kagetsu", "rin"], levels: [1, 1] },
-        training: { chars: ["kagetsu", "rin"], partner: 0 },
+        versus: { type: 0, chars: [first, second], levels: [1, 1] },
+        training: { chars: [first, second], partner: 0 },
       },
     };
   }
@@ -185,5 +190,5 @@
     return null;
   }
 
-  SF.menu = { SCREEN, MODES, VS_TYPES, ROWS, SUNSET_FRAMES, createMenu, press, matchConfig, rows, picks, partners, charIds, sunset, kageReady, unlock, tick };
+  SF.menu = { SCREEN, MODES, VS_TYPES, ROWS, SUNSET_FRAMES, createMenu, press, matchConfig, rows, picks, partners, levels, charIds, sunset, kageReady, unlock, tick };
 })(globalThis);

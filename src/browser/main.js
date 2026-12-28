@@ -27,11 +27,15 @@
 
   // ---- キーコンフィグ：割り当てはこのブラウザ（localStorage）に保存する ----
   const KC = SF.keyconfig;
-  const KEYS_STORE = "silhouette-fighter.keys";
+  const KEYS_STORE = "silhouette-fighter.keys4";
+  const OLD_KEYS_STORE = "silhouette-fighter.keys"; // ver 0.11.7 までの3ボタンの割り当て
   function loadBindings() {
     try {
       const text = root.localStorage.getItem(KEYS_STORE);
-      return KC.fromSaved(text ? JSON.parse(text) : null);
+      if (text) return KC.fromSaved(JSON.parse(text));
+      // 3ボタンのころの割り当てからは、移動・しゃがみ・ジャンプだけ引き継ぐ（攻撃ボタンの並びが変わったため）
+      const old = JSON.parse(root.localStorage.getItem(OLD_KEYS_STORE) || "null");
+      return KC.fromSaved(old && { LEFT: old.LEFT, RIGHT: old.RIGHT, DOWN: old.DOWN, JUMP: old.JUMP });
     } catch (e) {
       return KC.defaults(); // 保存できない設定のブラウザや、こわれたデータのときは初期値
     }
@@ -167,7 +171,7 @@
     m[bindings.RIGHT] = "right";
     m[bindings.JUMP] = "ok";
     m[bindings.LIGHT] = "ok";
-    m[bindings.HEAVY] = "back";
+    m[bindings.MEDIUM] = "back";
     MENU_KEYS = Object.assign(m, FIXED_MENU_KEYS); // 矢印キー・Enter・Esc を優先する
     updateHelp();
   }
@@ -337,7 +341,7 @@
       return input;
     });
     if (config.mode === "cvc") input = inputs[0];
-    if (fullGauge) state.fighters[0].gauge = SF.game.GAUGE_FULL;
+    if (fullGauge && SF.characters.CHARACTERS[state.fighters[0].charId].moves.super) state.fighters[0].gauge = SF.game.GAUGE_FULL;
     SF.game.step(state, inputs);
     sound.observe(state);
 

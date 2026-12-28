@@ -750,6 +750,7 @@
       if (now.projectiles > prev.projectiles) {
         const p = state.projectiles[state.projectiles.length - 1];
         if (p && state.fighters[p.owner] && (state.fighters[p.owner].charId === "kagetsu" || state.fighters[p.owner].charId === "kage")) play("blade");
+        else if (p && state.fighters[p.owner] && state.fighters[p.owner].charId === "soma") play("portal");
       }
 
       for (let i = 0; i < 2; i++) {
@@ -787,7 +788,7 @@
         play("swing", false);
         return;
       }
-      const heavy = move === "standHeavy" || move === "crouchHeavy" || move === "airHeavy" || move === "special" || move === "crouchSpecial" || move === "airSpecial";
+      const heavy = move === "standHeavy" || move === "crouchHeavy" || move === "airHeavy" || move === "special" || move === "crouchSpecial" || move === "airSpecial" || (!!m && m.kind === "special");
       play("swing", heavy);
     }
     function safeMove(f, move) {

@@ -56,10 +56,18 @@
   });
 
   // 通常技（地上のU・I）か。必殺技キャンセル・連続技ができるのはこれだけ
-  const GROUND_NORMALS = ["standLight", "standHeavy", "crouchLight", "crouchHeavy"];
+  const GROUND_NORMALS = ["standLight", "standMedium", "standHeavy", "crouchLight", "crouchMedium", "crouchHeavy"];
+  const isCrouchNormal = (name) => name === "crouchLight" || name === "crouchMedium" || name === "crouchHeavy";
+  // 4ボタンのキャラ（必殺技ボタンを押しながら弱・中・強で必殺技）。先行入力には技の名前をそのまま覚える
+  const fourButtons = (f) => CHARACTERS[f.charId].buttons === 4;
+  const SPECIALS4 = ["specialLight", "specialMedium", "specialHeavy"];
+  // 通常技の強さ（0＝弱、1＝中、2＝強）。4ボタンのキャラは、弱い方から強い方へつなげられる
+  const STRENGTHS = ["light", "medium", "heavy"];
+  const strengthOf = (name) => (/Light$/.test(name) ? 0 : /Medium$/.test(name) ? 1 : 2);
+  const normalName = (prefix, buffer) => prefix + buffer[0].toUpperCase() + buffer.slice(1);
   const isLightMove = (name) => name === "standLight" || name === "crouchLight";
   // 空中で出す技（1回のジャンプで1回だけ）
-  const isAirMove = (name) => name === "airLight" || name === "airHeavy" || name === "airSpecial" || name === "airCrouchSpecial";
+  const isAirMove = (name) => name === "airLight" || name === "airMedium" || name === "airHeavy" || name === "airSpecial" || name === "airCrouchSpecial";
 
   // ラウンドの進み具合
   const PHASE = Object.freeze({
@@ -87,6 +95,7 @@
       backstepRecovery: false, // 止まり際がバックステップのものか（攻撃を受けるとダメージが増える）
       punishedGrab: false,
       throwPressAge: 99, // U＋Iを押してから何フレームたったか（掴まれる少し前に押していても投げ抜けになる）
+      bufferDown: false, // 先行入力を押したときに下を押していたか（4ボタンのキャラ。技が出る前に下を離しても、しゃがみ技になる）
       bufferAge: 0, // 先行入力を覚えてから何フレームたったか
       charging: false, // ためる技（リンの突進拳）で、ボタンを押し続けてためている最中か
       chargeFrames: 0, // ためたフレーム数（長いほど遠くまで進む） // バックステップの止まり際に掴まれたか（投げのダメージが増える）
@@ -104,6 +113,7 @@
       buffer: null, // 先行入力：動けない間に最後に押したボタン（"light"・"heavy"・"special"・"throw"・"jump" など）。動けるようになった最初のフレームで出る
       lightAge: 99, // Uを押してから何フレームたったか（U＋Iの同時押し判定用）
       heavyAge: 99, // Iを押してから何フレームたったか
+      mediumAge: 99, // 中を押してから何フレームたったか（4ボタンのキャラ）
       chainLights: 0, // 今の連続技で弱攻撃を何回出したか
       combo: 0, // 今受けている連続技の何発目まで当たったか（コンボ補正用）
       comboDamage: 0, // 今受けている連続技の合計ダメージ
@@ -258,6 +268,7 @@
     return f.gauge >= GAUGE_FULL;
   }
   function addGauge(f, amount) {
+    if (!CHARACTERS[f.charId].moves.super) return; // ゲージ技がまだないキャラ（ソウマ）は溜まらない
     f.gauge = Math.min(GAUGE_FULL, f.gauge + Math.max(0, Math.floor(amount)));
   }
   // 体力が減ったときのゲージ。maxHealth はその体力の持ち主の最大体力（体力の割合で溜まるので、体力の少ないキャラも同じだけ溜まる）
@@ -312,6 +323,7 @@
   //     下がっても基準は下がらないので、下がってから戻っただけでは数え直しにならない（大きく下がったときは、基準を BATTLE.passive.back ピクセル前まで下げる）
   //   ボーナス：advance がこのラウンドの一番大きい値を BATTLE.aggressive.distance ピクセル更新するたびにゲージが gain 増える
   function updatePassive(state, f, opp) {
+    if (!CHARACTERS[f.charId].moves.super) return;
     const P = BATTLE.passive;
     const A = BATTLE.aggressive;
     const toward = f.lastToward || f.facing;
@@ -432,12 +444,29 @@
     const b = f.buffer;
     if (b === "super" && CHARACTERS[f.charId].moves.super) return "super";
     if (b === "special") return specialName(state, f, down);
+    if (fourButtons(f)) return cancelTarget4(state, f, f.bufferDown);
     if (!isLightMove(f.move)) return null;
     if (b === "heavy") return variantMove(f, down ? "crouchHeavy" : "standHeavy");
     if (b === "light" && f.chainLights < CHARACTERS[f.charId].lightChainMax) {
       return down ? "crouchLight" : "standLight";
     }
     return null;
+  }
+
+  // 4ボタンのキャラのつなぎ：弱 → 中 → 強 の順に強い方へ（弱は lightChainMax 回まで）、どの通常技からも必殺技へ
+  function cancelTarget4(state, f, down) {
+    const b = f.buffer;
+    if (SPECIALS4.includes(b)) return special4(state, f, b);
+    const want = STRENGTHS.indexOf(b);
+    if (want < 0) return null;
+    const now = strengthOf(f.move);
+    if (want > now || (want === 0 && now === 0 && f.chainLights < CHARACTERS[f.charId].lightChainMax)) return normalName(down ? "crouch" : "stand", b);
+    return null;
+  }
+  // 4ボタンのキャラの必殺技。飛び道具がもう画面にあれば出せない（null）
+  function special4(state, f, name) {
+    const m = CHARACTERS[f.charId].moves[name];
+    return !m || (m.projectile && hasProjectile(state, f)) ? null : name;
   }
 
   // 空振りキャンセル：from（技の名前か "step"）の最中に、今の先行入力で出せる技。なければ null
@@ -480,6 +509,7 @@
     if (f.bufferAge < 99) f.bufferAge += 1;
     const oldBuffer = f.buffer;
     if (f.heavyAge < 99) f.heavyAge += 1;
+    if (f.mediumAge < 99) f.mediumAge += 1;
     if (f.specialAge < 99) f.specialAge += 1;
     let dash = null;
     if (justPressed(input, f.prevInput, forwardBtn)) {
@@ -494,21 +524,31 @@
     }
     const light = justPressed(input, f.prevInput, BUTTON.LIGHT);
     const heavy = justPressed(input, f.prevInput, BUTTON.HEAVY);
+    const medium = justPressed(input, f.prevInput, BUTTON.MEDIUM);
     const special = justPressed(input, f.prevInput, BUTTON.SPECIAL);
     if (light) f.lightAge = 0;
     if (heavy) f.heavyAge = 0;
+    if (medium) f.mediumAge = 0;
     if (special) f.specialAge = 0;
     // UとIを（ほぼ）同時に押したら投げ。少しずれても THROW_INPUT_WINDOW フレーム以内なら同時押し
     // 攻撃ボタンのあとに左右の移動キーを押したら、覚えていた攻撃は取り消す（移動が最後の入力）。
     // ただし投げは取り消さない。ほぼ同時（THROW_INPUT_WINDOW フレーム以内）に押した方向キーでも取り消さない
     const moved = justPressed(input, f.prevInput, forwardBtn) || justPressed(input, f.prevInput, backBtn);
-    if (moved && ["light", "heavy", "special"].includes(f.buffer) && f.bufferAge > BATTLE.throwInputWindow) f.buffer = null;
+    if (moved && (["light", "medium", "heavy", "special"].includes(f.buffer) || SPECIALS4.includes(f.buffer)) && f.bufferAge > BATTLE.throwInputWindow) f.buffer = null;
     const win = BATTLE.throwInputWindow;
     const both = (light && f.heavyAge <= win) || (heavy && f.lightAge <= win);
     // IとOを（ほぼ）同時に押したらゲージ技。ゲージが満タンでないときは、ふつうに強攻撃・必殺技として扱う
     //   分身（カゲ）がいる間は、ゲージがなくても I＋O で入れ替え
     const superPress = (gaugeFull(f) || !!f.clone) && CHARACTERS[f.charId].moves.super && ((heavy && f.specialAge <= win) || (special && f.heavyAge <= win));
-    if (superPress) {
+    if (fourButtons(f)) {
+      const attack = pressed4(f, input, { light, medium, heavy, special });
+      if (attack) {
+        f.buffer = attack;
+        f.bufferDown = isDown(input, BUTTON.DOWN);
+      }
+      else if (justPressed(input, f.prevInput, BUTTON.JUMP)) f.buffer = "jump";
+      else if (dash) f.buffer = dash;
+    } else if (superPress) {
       f.buffer = "super";
       f.heavyAge = 99;
       f.specialAge = 99;
@@ -523,6 +563,25 @@
     else if (justPressed(input, f.prevInput, BUTTON.JUMP)) f.buffer = "jump";
     else if (dash) f.buffer = dash;
     if (f.buffer !== oldBuffer) f.bufferAge = 0;
+  }
+
+  // 4ボタンのキャラが、このフレームに押した攻撃（先行入力に覚える名前）。押していなければ null
+  //   必殺技ボタンを押しながら（または弱・中・強のすぐあとに必殺技ボタン）＝必殺技 ＞ 弱＋中＝投げ ＞ 強 ＞ 中 ＞ 弱。
+  //   必殺技ボタンだけでは何も出ない
+  function pressed4(f, input, p) {
+    const win = BATTLE.throwInputWindow;
+    const holding = isDown(input, BUTTON.SPECIAL);
+    const heavy = p.heavy || (p.special && f.heavyAge <= win);
+    const medium = p.medium || (p.special && f.mediumAge <= win);
+    const light = p.light || (p.special && f.lightAge <= win);
+    if (holding && (heavy || medium || light)) return heavy ? "specialHeavy" : medium ? "specialMedium" : "specialLight";
+    if ((p.light && f.mediumAge <= win) || (p.medium && f.lightAge <= win)) {
+      f.throwPressAge = 0;
+      f.lightAge = 99;
+      f.mediumAge = 99;
+      return "throw";
+    }
+    return p.heavy ? "heavy" : p.medium ? "medium" : p.light ? "light" : null;
   }
 
   function updateFighter(state, f, input) {
@@ -572,7 +631,7 @@
         startHeadMove(state, f, CHARACTERS[f.charId].moves[name]);
       }
     }
-    const wantAttack = ["light", "heavy", "special", "throw", "super"].includes(f.buffer) ? f.buffer : null;
+    const wantAttack = ["light", "medium", "heavy", "special", "throw", "super"].includes(f.buffer) || SPECIALS4.includes(f.buffer) ? f.buffer : null;
     const wantJump = f.buffer === "jump";
     const doubleForward = f.buffer === "dashForward";
     const doubleBack = f.buffer === "dashBack";
@@ -624,7 +683,7 @@
       if (next === "super") {
         startSuper(state, f, true);
       } else if (next) {
-        f.crouching = next === "crouchLight" || next === "crouchHeavy";
+        f.crouching = isCrouchNormal(next);
         startSpecialMove(state, f, next, true);
       } else if (
         f.buffer === "throw" &&
@@ -639,6 +698,11 @@
         f.buffer = null;
         f.crouching = false;
         f.moveFrame += 1;
+      } else if (SPECIALS4.includes(f.buffer) && GROUND_NORMALS.includes(f.move) && !f.moveHit && f.moveFrame <= BATTLE.throwInputWindow + 1 && special4(state, f, f.buffer)) {
+        // 弱・中・強を押した直後に必殺技ボタンを押したら、出かけた通常技を必殺技に変える
+        record(state, f, f.move, "uses", -1);
+        f.crouching = false;
+        startMove(state, f, f.buffer);
       } else if (f.moveFrame >= moveTotal(m)) {
         f.move = null;
         f.pose = f.crouching ? POSE.CROUCH : POSE.STAND;
@@ -693,6 +757,11 @@
       // 空中の S＋O（カゲの影落ち）。空中攻撃と合わせて1回のジャンプで1回
       f.buffer = null;
       startMove(state, f, "airCrouchSpecial");
+    } else if (SPECIALS4.includes(wantAttack)) {
+      // 4ボタンのキャラの必殺技は、今は地上だけ（空中で押したものは捨てる）
+      f.buffer = null;
+    } else if (fourButtons(f) && wantAttack && !f.airAttackUsed) {
+      startMove(state, f, normalName("air", wantAttack === "throw" ? "medium" : wantAttack)); // 空中で弱＋中は中攻撃になる
     } else if ((wantAttack === "light" || wantAttack === "heavy" || wantAttack === "throw") && !f.airAttackUsed) {
       // 空中攻撃は1回のジャンプで1回だけ（空中でU＋Iは強攻撃になる）
       startMove(state, f, wantAttack === "light" ? "airLight" : "airHeavy");
@@ -745,6 +814,17 @@
         f.vx = 0;
         f.crouching = false;
         startMove(state, f, "throw");
+      } else if (SPECIALS4.includes(wantAttack)) {
+        const name = special4(state, f, wantAttack);
+        f.vx = 0;
+        f.buffer = null;
+        if (name) {
+          f.crouching = false;
+          startMove(state, f, name);
+        } else {
+          f.crouching = down;
+          f.pose = down ? POSE.CROUCH : POSE.STAND;
+        }
       } else if (wantAttack === "special") {
         // しゃがみながら O で S+O の技。飛刃がもう画面にあるときは出ない（入力は捨てる）
         const name = specialName(state, f, down);
@@ -760,8 +840,9 @@
       } else if (wantAttack) {
         // しゃがみながら押すとしゃがみ技
         f.vx = 0;
-        f.crouching = down;
-        const name = variantMove(f, (down ? "crouch" : "stand") + (wantAttack === "heavy" ? "Heavy" : "Light"));
+        const low = fourButtons(f) ? f.bufferDown : down;
+        f.crouching = low;
+        const name = variantMove(f, normalName(low ? "crouch" : "stand", wantAttack));
         startMove(state, f, name);
       } else if ((doubleForward || doubleBack) && down) {
         // しゃがんでいるときはステップ類は出ない（覚えていた入力は捨てる）
@@ -1018,6 +1099,7 @@
   function hitRank(name) {
     if (name === "throw") return 0;
     if (name === "standLight" || name === "crouchLight" || name === "airLight") return 1;
+    if (name === "standMedium" || name === "crouchMedium" || name === "airMedium") return 1.5;
     return 2;
   }
 

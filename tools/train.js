@@ -26,7 +26,7 @@ const nums = process.argv.slice(2).filter((a, i, all) => /^\d+$/.test(a) && all[
 const perBlock = nums[0] || 4000;
 const rounds = nums[1] || 4;
 const brain = fresh ? L.createBrain() : L.defaultBrain();
-const ids = Object.keys(SF.characters.CHARACTERS);
+const ids = SF.characters.LEGACY_IDS;
 const matchups = [];
 // --only キャラ をつけると、そのキャラが出る組み合わせ（そのキャラ対ほかのキャラ・ほかのキャラ対そのキャラ・同キャラ）だけを学習する
 const onlyAt = process.argv.indexOf("--only");

@@ -1637,6 +1637,8 @@ require("../src/core/learned-data.js");
 {
   require("../src/core/menu.js");
   const M = SF.menu;
+  // ここから先の古い確認は、3ボタンのキャラ全員を選べる状態で行う（ソウマの確認だけ、そのつど切り替える）
+  SF.characters.roster.active = SF.characters.LEGACY_IDS;
   const go = (menu, ...actions) => actions.map((a) => M.press(menu, a)).pop();
 
   // モードは「対戦・トレーニング・資料」の3つ
@@ -1725,7 +1727,7 @@ require("../src/core/learned-data.js");
   // 画面：強攻撃を K にする → 次の行（必殺技）へ進む
   const b = KC.defaults();
   const sc = KC.createScreen();
-  for (let i = 0; i < 5; i++) KC.press(sc, b, "down");
+  for (let i = 0; i < 6; i++) KC.press(sc, b, "down");
   assert.strictEqual(KC.ROWS[sc.cursor].id, "HEAVY");
   KC.press(sc, b, "ok");
   assert.ok(sc.waiting, "Enterでキー待ちにならない");
@@ -1738,7 +1740,7 @@ require("../src/core/learned-data.js");
   KC.press(sc, b, "ok");
   KC.pressKey(sc, b, "KeyU");
   assert.strictEqual(b.SPECIAL, "KeyU");
-  assert.strictEqual(b.LIGHT, "KeyO", "同じキーにしたとき入れ替わらない");
+  assert.strictEqual(b.LIGHT, "KeyP", "同じキーにしたとき入れ替わらない");
   // Esc でキー待ちをやめると変わらない
   KC.press(sc, b, "up");
   KC.press(sc, b, "ok");
@@ -1768,7 +1770,7 @@ require("../src/core/learned-data.js");
   };
   key("keydown", "KeyU");
   key("keydown", "KeyI");
-  assert.strictEqual(kb.read(), B.LIGHT | B.HEAVY, "初期値のキーで投げが入らない");
+  assert.strictEqual(kb.read(), B.LIGHT | B.MEDIUM, "初期値のキーで投げが入らない");
   key("keyup", "KeyU");
   key("keyup", "KeyI");
   kb.setBindings(Object.assign(KC.defaults(), { LIGHT: "KeyJ", HEAVY: "KeyK", SPECIAL: "KeyL" }));
@@ -1789,7 +1791,7 @@ require("../src/core/learned-data.js");
   key("keydown", "KeyJ");
   key("keyup", "KeyJ");
   assert.strictEqual(kb.read(), B.LIGHT, "一瞬の押しを取りこぼす");
-  assert.ok(kb.isBound("KeyL") && !kb.isBound("KeyO"));
+  assert.ok(kb.isBound("KeyL") && !kb.isBound("KeyP"));
   console.log("OK キーコンフィグ: キーを変える・入れ替え・Escでやめる・保存と読み込み・初期値にもどす、変えたキーで投げ・ため・一瞬の押しが入る");
 }
 
@@ -1954,10 +1956,10 @@ require("../src/core/autobattle.js");
   L.tableFor(guided, "kagetsu", "rin");
   const guidedRate = winRate(guided, 40);
   assert.ok(guidedRate > before, `方針の手がかりを入れても強くならない（${before}% → ${guidedRate}%）`);
-  for (const id of Object.keys(SF.characters.CHARACTERS)) assert.ok(SF.learnTrain.POLICY[id], `${id} の方針がない`);
+  for (const id of SF.characters.LEGACY_IDS) assert.ok(SF.learnTrain.POLICY[id], `${id} の方針がない`);
 
   // ゲームに入っている学習データの学習AIは「つよい」CPUにしっかり勝つ（どの組み合わせでも）
-  const ids = Object.keys(SF.characters.CHARACTERS);
+  const ids = SF.characters.LEGACY_IDS;
   const def = [];
   for (const me of ids) {
     for (const opp of ids) {
@@ -2877,6 +2879,136 @@ require("../src/core/autobattle.js");
     assert.ok(k.clone.x < o.x && o.x - k.clone.x >= gap("kage", "kagetsu"), `飛び越したあと影と分身が重なる（影${k.x / S}・相手${o.x / S}・分身${k.clone.x / S}）`);
   }
   console.log(`OK 画面端の重なり: カゲが出る${pairs.length}組×12試合（${frames}F、分身がいた${cloneFrames}F・うち画面の外${offscreen}F）で、本人どうし・分身と相手・影と分身が地上で重ならず、本人は画面の中。端に追い詰めて飛び越すと分身は反対側へ`);
+}
+
+// ソウマ（4ボタンのキャラ）：弱中強・必殺技3つ・投げ・つなぎ・対空・CPU
+{
+  const { roster, LEGACY_IDS, CHARACTERS: CH4, throwButtons } = SF.characters;
+  const legacyRoster = roster.active;
+  roster.active = ["soma"];
+  const B = SF.input.BUTTON;
+  const at = (gap) => {
+    const st = newGame(1, ["soma", "soma"]);
+    st.fighters[0].x = 400 * S;
+    st.fighters[1].x = (400 + gap) * S;
+    return st;
+  };
+  // 入力の並びを1フレームずつ入れて、出た技の名前を順に返す
+  const play = (st, frames, fn, other = () => 0) => {
+    const seen = [];
+    for (let i = 0; i < frames; i++) {
+      SF.game.step(st, [fn(i, st), other(i, st)]);
+      const m = st.fighters[0].move;
+      if (m && seen[seen.length - 1] !== m) seen.push(m);
+    }
+    return seen;
+  };
+  const once = (...seq) => (i) => seq[i] || 0;
+
+  // どのボタンでどの技が出るか
+  const table = [
+    [B.LIGHT, "standLight"], [B.MEDIUM, "standMedium"], [B.HEAVY, "standHeavy"],
+    [B.DOWN | B.LIGHT, "crouchLight"], [B.DOWN | B.MEDIUM, "crouchMedium"], [B.DOWN | B.HEAVY, "crouchHeavy"],
+    [B.SPECIAL | B.LIGHT, "specialLight"], [B.SPECIAL | B.MEDIUM, "specialMedium"], [B.SPECIAL | B.HEAVY, "specialHeavy"],
+    [B.LIGHT | B.MEDIUM, "throw"],
+  ];
+  for (const [input, name] of table) assert.deepStrictEqual(play(at(400), 3, once(input)), [name], `${name} が出ない`);
+  assert.deepStrictEqual(play(at(400), 30, () => B.SPECIAL), [], "必殺技ボタンだけで技が出た");
+  // 必殺技ボタンを押したままでも、弱・中・強で出る。押す順が2Fまで前後しても同じ
+  assert.deepStrictEqual(play(at(400), 14, (i) => B.SPECIAL | (i === 10 ? B.HEAVY : 0)), ["specialHeavy"], "押したままで必殺技が出ない");
+  assert.strictEqual(play(at(400), 6, once(B.MEDIUM, B.MEDIUM, B.MEDIUM | B.SPECIAL)).pop(), "specialMedium", "必殺技ボタンが2F遅れると必殺技にならない");
+  assert.strictEqual(play(at(400), 6, once(B.LIGHT, B.LIGHT, B.LIGHT | B.MEDIUM)).pop(), "throw", "中が2F遅れると投げにならない");
+  // 空中の弱中強
+  for (const [b, name] of [[B.LIGHT, "airLight"], [B.MEDIUM, "airMedium"], [B.HEAVY, "airHeavy"]]) {
+    assert.deepStrictEqual(play(at(400), 20, (i) => (i === 0 ? B.JUMP : i === 8 ? b : 0)), [name], `${name} が出ない`);
+  }
+
+  // 当たって止まっている間に下＋中を押して、すぐ下を離しても、しゃがみ技になる
+  const early = at(70);
+  let pressed = 0;
+  const earlyMoves = play(early, 40, (i, st) => {
+    if (i === 0) return B.DOWN | B.LIGHT;
+    if (st.hitstop > 0 && !pressed) return (pressed = 1), B.DOWN | B.MEDIUM;
+    return 0;
+  });
+  assert.deepStrictEqual(earlyMoves, ["crouchLight", "crouchMedium"], `押したときの下が覚えられていない（${earlyMoves}）`);
+
+  // 連続技：弱 → 弱 → 中 → 強 → 必殺＋中 が、当たっている間ずっとつながる
+  const combo = (route, gap) => {
+    const st = at(gap);
+    let k = 0;
+    let wait = false;
+    let best = 0;
+    for (let i = 0; i < 160; i++) {
+      const f = st.fighters[0];
+      let input = 0;
+      if (!wait && k < route.length && (k === 0 || (f.moveHit && st.hitstop === 0))) {
+        input = route[k++];
+        wait = true;
+      } else if (wait && !f.moveHit) wait = false;
+      else if (wait && f.moveHit && st.hitstop === 0 && f.moveFrame <= 2) wait = false;
+      SF.game.step(st, [input, 0]);
+      best = Math.max(best, st.comboInfo[0] ? st.comboInfo[0].hits : 0);
+    }
+    return { hits: best, damage: CH4.soma.health - st.fighters[1].health };
+  };
+  const main = combo([B.LIGHT, B.LIGHT, B.MEDIUM, B.HEAVY, B.SPECIAL | B.MEDIUM], 62);
+  assert.strictEqual(main.hits, 5, `弱弱中強必殺がつながらない（${main.hits}ヒット）`);
+  const low = combo([B.DOWN | B.LIGHT, B.DOWN | B.LIGHT, B.DOWN | B.MEDIUM, B.DOWN | B.HEAVY], 62);
+  assert.strictEqual(low.hits, 4, `下段の連続技がつながらない（${low.hits}ヒット）`);
+  const poke = combo([B.DOWN | B.MEDIUM, B.SPECIAL | B.MEDIUM], 125);
+  assert.strictEqual(poke.hits, 2, `先端のすね払いから踏雷肘がつながらない（${poke.hits}ヒット）`);
+
+  // 飛び道具は画面に1つまで。天衝掌は跳び込みに勝つ
+  const shots = at(500);
+  play(shots, 70, (i) => (i % 2 === 0 ? B.SPECIAL | B.LIGHT : 0));
+  assert.ok(shots.projectiles.length <= 1, "環気が2つ出た");
+  const aa = at(170);
+  play(aa, 60, (i) => (i === 24 ? B.SPECIAL | B.HEAVY : 0), (i) => (i === 0 ? B.JUMP | B.LEFT : i === 22 ? B.HEAVY : 0));
+  assert.strictEqual(aa.fighters[0].health, CH4.soma.health, "天衝掌が跳び込みに負けた");
+  assert.ok(aa.fighters[1].health < CH4.soma.health, "天衝掌が跳び込みに当たらない");
+
+  // 投げと投げ抜け（弱＋中）
+  const th = at(60);
+  play(th, 60, once(B.LIGHT | B.MEDIUM));
+  assert.strictEqual(CH4.soma.health - th.fighters[1].health, 120, "投げのダメージがちがう");
+  const tech = at(60);
+  play(tech, 60, once(B.LIGHT | B.MEDIUM), (i, st) => (st.fighters[1].pose === POSE.THROWN && st.frame % 2 ? throwButtons("soma") : 0));
+  assert.strictEqual(tech.fighters[1].health, CH4.soma.health, "弱＋中で投げ抜けできない");
+  assert.strictEqual(th.fighters[0].gauge, 0, "ゲージ技がないのにゲージが溜まる");
+
+  // メニュー：選べるのはソウマだけで、学習AIは出ない
+  const menu = SF.menu.createMenu(true);
+  assert.deepStrictEqual(SF.menu.charIds(menu), ["soma"]);
+  assert.ok(SF.menu.levels().length === 3 && SF.menu.partners().every((x) => !/学習/.test(x.label)), "学習AIが選べてしまう");
+
+  // CPU同士：強い方が勝ち越し、試合が終わり、9種の通常技と必殺技がひととおり使われる
+  const used = new Set();
+  const wins = [0, 0];
+  for (let n = 0; n < 40; n++) {
+    const st = SF.game.createGame(n + 1, ["soma", "soma"], { record: true });
+    const lv = n % 2 ? [0, 2] : [2, 0];
+    const cpus = lv.map((l, i) => SF.cpu.createCpu(l, n * 2 + i));
+    for (let i = 0; i < 60 * 60 * 6 && st.round.phase !== SF.game.PHASE.MATCH_END; i++) SF.game.step(st, [SF.cpu.input(cpus[0], st, 0), SF.cpu.input(cpus[1], st, 1)]);
+    assert.strictEqual(st.round.phase, SF.game.PHASE.MATCH_END, "ソウマ同士の試合が終わらない");
+    if (st.round.matchWinner !== "draw") wins[lv[st.round.matchWinner] === 2 ? 1 : 0] += 1;
+    st.log.moves.forEach((side) => Object.keys(side).forEach((k) => used.add(k)));
+  }
+  assert.ok(wins[1] >= 28, `つよい が よわい に勝ち越せない（${wins[1]}勝${wins[0]}敗）`);
+  const never = Object.keys(CH4.soma.moves).filter((k) => !used.has(k) && k !== "airLight" && k !== "airMedium");
+  assert.deepStrictEqual(never, [], `CPUが使わない技がある：${never}`);
+  // 練習相手「攻撃をくり返す」は13種の技をぜんぶ出す
+  const dm = SF.dummy.createDummy();
+  dm.mode = SF.dummy.MODES.findIndex((m) => m.id === "attack");
+  const ds = SF.game.createGame(1, ["soma", "soma"], { training: true, intro: false });
+  const shown = new Set();
+  for (let i = 0; i < 75 * 13 * 3; i++) {
+    SF.game.step(ds, [0, SF.dummy.input(dm, ds, 1)]);
+    if (ds.fighters[1].move) shown.add(ds.fighters[1].move);
+  }
+  assert.strictEqual(shown.size, 13, `練習相手が出さない技がある（${[...shown]}）`);
+  roster.active = legacyRoster;
+  console.log(`OK ソウマ: 弱中強×立ち・しゃがみ・空中、必殺技ボタン＋弱中強、弱＋中の投げと投げ抜け、2Fずれの同時押し、弱弱中強必殺（5ヒット・${main.damage}）・下段（4ヒット・${low.damage}）・すね払い→踏雷肘（${poke.damage}）、対空、CPU（つよい対よわい ${wins[1]}勝${wins[0]}敗）`);
 }
 
 // 2. 速さ：60秒の試合を100回ぶん、画面なしで進める

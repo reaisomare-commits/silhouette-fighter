@@ -352,6 +352,43 @@
         super: { name: "分身", kind: "special", startup: 1, active: 0, recovery: 20, hitAdv: 0, blockAdv: 0, damage: 0, guard: "mid", hitbox: null, push: 0, clone: true },
       },
     },
+    // ソウマ（蒼真）：4ボタン操作（弱・中・強＋必殺技）で作り直した最初のキャラ。飛び道具・踏み込み・対空がそろった標準型の体術使い。
+    //   buttons: 4 のキャラは、必殺技ボタンを押しながら弱・中・強で specialLight・specialMedium・specialHeavy を出す。投げは弱＋中
+    soma: {
+      name: "ソウマ",
+      buttons: 4,
+      width: 54,
+      height: 158,
+      crouchHeight: 100,
+      walkForward: 3.2,
+      walkBack: 2.5,
+      jumpVelocity: 14.4,
+      jumpForward: 4.4,
+      gravity: 0.8,
+      landingLag: 3,
+      forwardDash: { type: "step", frames: 15, speed: 6.2, recovery: 4 }, // 約93ピクセル
+      backDash: { frames: 13, speed: 5.4, recovery: 11, invincible: 8 }, // 約70ピクセル
+      health: 1000,
+      lightChainMax: 2, // 弱は2回までつながる。そのあと 弱 → 中 → 強 → 必殺技
+      moves: {
+        standLight: { name: "掌打", startup: 5, active: 2, recovery: 9, hitAdv: 4, blockAdv: 2, damage: 30, guard: "mid", hitbox: { x1: 15, x2: 76, y1: 90, y2: 128 }, push: 14 },
+        standMedium: { name: "前蹴り", startup: 8, active: 3, recovery: 15, hitAdv: 4, blockAdv: -2, damage: 60, guard: "mid", hitbox: { x1: 15, x2: 104, y1: 60, y2: 102 }, push: 18 },
+        standHeavy: { name: "回し蹴り", startup: 12, active: 3, recovery: 22, hitAdv: 2, blockAdv: -7, damage: 95, guard: "mid", hitbox: { x1: 15, x2: 122, y1: 78, y2: 126 }, push: 24 },
+        crouchLight: { name: "足先蹴り", startup: 5, active: 2, recovery: 9, hitAdv: 3, blockAdv: 1, damage: 25, guard: "low", hitbox: { x1: 15, x2: 84, y1: 0, y2: 30 }, push: 14 },
+        crouchMedium: { name: "すね払い", startup: 8, active: 3, recovery: 16, hitAdv: 3, blockAdv: -4, damage: 55, guard: "low", hitbox: { x1: 15, x2: 112, y1: 0, y2: 32 }, push: 18 },
+        crouchHeavy: { name: "地回し", startup: 11, active: 3, recovery: 25, hitAdv: "down", blockAdv: -12, damage: 85, guard: "low", hitbox: { x1: 15, x2: 120, y1: 0, y2: 32 }, push: 22, noCancel: true },
+        airLight: { name: "跳び膝", startup: 5, active: 8, recovery: null, hitAdv: 9, blockAdv: 2, damage: 30, guard: "air", hitbox: { x1: -10, x2: 50, y1: 5, y2: 60 }, push: 10 },
+        airMedium: { name: "跳び横蹴り", startup: 8, active: 6, recovery: null, hitAdv: 11, blockAdv: 3, damage: 55, guard: "air", hitbox: { x1: 5, x2: 98, y1: 10, y2: 50 }, push: 12 },
+        airHeavy: { name: "落とし蹴り", startup: 10, active: 6, recovery: null, hitAdv: 13, blockAdv: 4, damage: 85, guard: "air", hitbox: { x1: -5, x2: 84, y1: -30, y2: 40 }, push: 14 },
+        // 必殺＋弱：輪の形の衝撃波を飛ばす。画面に1つまで
+        specialLight: { name: "環気", kind: "special", startup: 14, active: 1, recovery: 28, hitAdv: 3, blockAdv: -6, damage: 70, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 60, y1: 75, y2: 120 }, push: 14, projectile: { speed: 6.5, width: 30, height: 46, spawnX: 60, y: 94 } },
+        // 必殺＋中：大きく踏み込んで肘を打つ。連続技の締めに。当たるとダウン
+        specialMedium: { name: "踏雷肘", kind: "special", startup: 13, active: 4, recovery: 22, hitAdv: "down", blockAdv: -6, damage: 90, guard: "mid", hitbox: { x1: 10, x2: 78, y1: 65, y2: 122 }, push: 24, lunge: { from: 4, to: 14, speed: 10 } },
+        // 必殺＋強：両の掌を真上へ突き上げる対空。出だしは相手の空中攻撃が当たらない。外すと大きな隙
+        specialHeavy: { name: "天衝掌", kind: "special", startup: 6, active: 6, recovery: 34, hitAdv: "down", blockAdv: -24, damage: 110, guard: "mid", hitbox: { x1: -12, x2: 74, y1: 60, y2: 232 }, hurtExtend: { x1: 0, x2: 45, y1: 60, y2: 158 }, push: 18, airInvincible: 8 },
+        throw: { name: "巻き投げ", kind: "throw", startup: 5, active: 2, recovery: 22, damage: 120, hitbox: { x1: 0, x2: 60, y1: 0, y2: 150 } },
+      },
+    },
   };
 
   // 方向キーを2回押したとみなす間隔（1回目を押してから何フレーム以内に2回目を押すか）
@@ -370,7 +407,7 @@
     comboScaleMin: 10,
     chipRate: 10, // 必殺技をガードしたときに減る体力（ダメージの何%か）
     backstepPunishRate: 125, // バックステップの止まり際に攻撃・投げを受けたときのダメージ（%。連続技の1発目だけ）
-    throwInputWindow: 2, // UとIをこのフレーム数以内のずれで押せば「同時押し」とみなす
+    throwInputWindow: 2, // 弱と強（4ボタンのキャラは弱と中）をこのフレーム数以内のずれで押せば「同時押し」とみなす
     throwTechWindow: 8, // 投げが決まってから何フレーム以内にU＋Iを押せば投げ抜けできるか
     throwFinish: 30, // 投げきったあと、投げた側が動けるまで（F）
     throwTechStun: 14, // 投げ抜けしたあと、両方が動けるまで（F）
@@ -407,6 +444,13 @@
   };
 
   const IDS = Object.keys(CHARACTERS);
+  // ver 0.11.7 までの3ボタンのキャラ。4ボタンで作り直すまで選択画面には出さない（データと動きは残してある）
+  const LEGACY_IDS = IDS.filter((id) => CHARACTERS[id].buttons !== 4);
+  // 選べるキャラ。作り直したキャラをここに足していく
+  const roster = { active: ["soma"] };
 
-  SF.characters = { CHARACTERS, IDS, DOUBLE_TAP_WINDOW, BATTLE };
+  // 投げ（と投げ抜け）の同時押し：弱＋強。4ボタンのキャラは弱＋中
+  const throwButtons = (id) => SF.input.BUTTON.LIGHT | (CHARACTERS[id].buttons === 4 ? SF.input.BUTTON.MEDIUM : SF.input.BUTTON.HEAVY);
+
+  SF.characters = { CHARACTERS, IDS, LEGACY_IDS, roster, throwButtons, DOUBLE_TAP_WINDOW, BATTLE };
 })(globalThis);
