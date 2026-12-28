@@ -176,6 +176,9 @@
       airAntiAir: "grabMedium",
       dodge: "rushLight",
       airReady: (plan, d) => (plan === "rushLight" ? d < 60 : plan === "rushMedium" ? d > 40 && d < 150 : d > 80 && d < 220),
+      // つかみ上げ（中）は上へ長く掴むので、跳びの頂上の少し前から出せば届く。近いときだけ速い弱
+      antiAirWhen: (dist, o) => o.vy > -6 * S,
+      antiAirPick: (dist) => (dist < 110 ? "liftLight" : "liftMedium"),
     },
   };
   const profile4 = (id) => PROFILE4[id] || PROFILE4.soma;
@@ -740,7 +743,14 @@
         cpu.antiAirFar = chance(cpu, 45); // 4ボタン：前へ出る中で早めに落とすか、引きつけて弱・強で落とすか
       }
       const four = CHARACTERS[me.charId].buttons === 4;
-      if (cpu.antiAirOk && o.vy > -4 * S && (!four || cpu.antiAirFar || dist <= 95)) {
+      const pf = four && profile4(me.charId);
+      if (pf && pf.antiAirWhen) {
+        if (cpu.antiAirOk && pf.antiAirWhen(dist, o)) {
+          cpu.antiAirOk = false;
+          cpu.hold = 0;
+          return finish(cpu, buttonFor(pf.antiAirPick(dist, (SF.constants.GROUND_Y * S - o.y) / S), forward, back, me.charId));
+        }
+      } else if (cpu.antiAirOk && o.vy > -4 * S && (!four || cpu.antiAirFar || dist <= 95)) {
         cpu.antiAirOk = false;
         cpu.hold = 0;
         // 4ボタン：遠めの跳びは前へ出る中、近い跳びは隙の少ない弱（ときどき無敵の強）
@@ -970,6 +980,8 @@
       if (plan === "special" && spm && spm.kind === "throw" && dist > reachOf(me, opp, "special") + 4) plan = "forward";
       // 4ボタンのコマンド投げ（ゴウの岩落とし）も、届く距離でだけ。四股踏み・大は足元の相手にだけ
       if (/^grab/.test(plan) && dist > reachOf(me, opp, plan) + 4) plan = "forward";
+      // 弱いCPUほど、コマンド投げを狙うのを控える（よわい 70%・ふつう 85%・つよい 100% だけ出す）
+      if (/^grab/.test(plan) && !chance(cpu, lv.commit + 50)) plan = "light";
       if (plan === "stompHeavy" && dist > reachOf(me, opp, plan)) plan = "forward";
       if (plan === "throw" && dist > reachOf(me, opp, "throw") + 4) plan = "light";
       if (plan === "crouchHeavy" && dist > reachOf(me, opp, "crouchHeavy")) plan = "forward";

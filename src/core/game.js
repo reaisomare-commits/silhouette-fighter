@@ -172,6 +172,7 @@
       guardAge: 99,
       echo: null, // 影重ね（ソウマの3ゲージ技）。付いていないときは null
       kongo: 0, // 金剛（ゴウの3ゲージ技）の残りフレーム
+      freeFor: 99, // のけぞり・ガード硬直・ダウンが終わってから何フレームか（投げ抜けできない投げから守る）
       clone: null, // 分身（カゲのゲージ技）。いないときは null
       swapCool: 0, // 分身と入れ替えたあと、次に入れ替えられるまでの残りフレーム
     };
@@ -2755,7 +2756,7 @@
       const def = state.fighters[1 - i];
       const box = hitbox(att);
       // 地面を揺らす技は、地面にいる相手にだけ当たる（跳んだ瞬間から当たらない）
-      if (box && moveData(att).shockwave && !def.onGround) continue;
+      if (box && (moveData(att).shockwave || moveData(att).groundOnly) && !def.onGround) continue; // 地面だけに当たる技（跳んだ相手には当たらない）
       const body = box && touching(box, def);
       // つかみ上げ（ゴウ）の出だしは、空中の相手の攻撃が当たらない
       if (body && !att.onGround && airInvincible(def)) continue;
@@ -2832,7 +2833,10 @@
       const lock = box && att.move === "super" && att.superCatch;
       const body = lock ? launchBox(def) : hurtbox(def);
       const antiAir = box && moveData(att).antiAir;
-      const can = antiAir ? airGrabbable(def) : lock ? lockGrabbable(def) : box && moveData(att).hitstunGrab ? hitstunGrabbable(def) : throwable(def);
+      const m = box && moveData(att);
+      // 投げ抜けできない投げ（コマンド投げ・金剛中の投げ）は、硬直やダウンが終わってすぐは掴めない（跳べば逃げられる）
+      const untechable = m && (m.noTech || att.kongo > 0) && def.freeFor < BATTLE.untechableThrowGuard;
+      const can = antiAir ? airGrabbable(def) : lock ? lockGrabbable(def) : m && m.hitstunGrab ? hitstunGrabbable(def) : throwable(def) && !untechable;
       if (box && body && can && overlap(box, body)) grabs.push([att, def]);
     }
     if (grabs.length === 2) {
@@ -3244,6 +3248,7 @@
       updateEcho(state, a);
       updateEcho(state, b);
       for (const f of [a, b]) if (f.kongo > 0) f.kongo -= 1;
+      for (const f of [a, b]) f.freeFor = f.stun > 0 || f.pose === POSE.DOWN || f.pose === POSE.HIT || f.pose === POSE.BLOCK ? 0 : Math.min(99, f.freeFor + 1);
     } else {
       a.echo = b.echo = null;
       a.kongo = b.kongo = 0;

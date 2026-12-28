@@ -81,16 +81,15 @@ if (!isMainThread) {
       for (const k of ["easy", "good"]) if (r[k] && r[k].hits > 1) at[k] = { damage: r[k].damage, hits: r[k].hits, spent: r[k].spent, ...K.compile(setup, r[k].steps) };
     }
     const file = path.join(__dirname, "../src/core/combo-data.js");
-    const text = `// CPU が使う連続技（tools/find-combos.js --data が作る。手で直さない）。ver ${globalThis.SF.constants.VERSION} の数字で探したもの\n(function (root) {\n  const SF = (root.SF = root.SF || {});\n  SF.comboData = SF.comboData || {};\n  SF.comboData.${char} = ${JSON.stringify(data)};\n})(globalThis);\n`;
-    fs.writeFileSync(file, text);
-    console.log(`${file} に書いた（${(text.length / 1024).toFixed(0)}KB）`);
+    const size = require("./data-file.js").writeCharData(file, `CPU が使う連続技（tools/find-combos.js --data が作る。手で直さない）。${char} は ver ${globalThis.SF.constants.VERSION} の数字で探したもの`, "comboData", char, data);
+    console.log(`${file} の ${char} を書いた（全体 ${(size / 1024).toFixed(0)}KB）`);
   };
   if (from) {
     writeData(from.split(",").flatMap((f) => JSON.parse(fs.readFileSync(f, "utf8")).results));
     process.exit(0);
   }
   const jobs = [];
-  for (const starter of Object.keys(K.STARTERS)) for (const place of Object.keys(K.PLACES)) for (const bars of loops ? [0, 3, "echo"] : [0, 1, 2, 3, "echo"]) if ((!only || only.split(",").includes(starter)) && (!gauge || gauge.split(",").includes(String(bars)))) jobs.push({ starter, place, bars });
+  for (const starter of Object.keys(K.startersOf(char))) for (const place of Object.keys(K.PLACES)) for (const bars of loops ? [0, 3, "echo"] : [0, 1, 2, 3, "echo"]) if ((!only || only.split(",").includes(starter)) && (!gauge || gauge.split(",").includes(String(bars)))) jobs.push({ starter, place, bars });
   const results = new Array(jobs.length);
   const t0 = Date.now();
   let next = 0;
@@ -108,7 +107,7 @@ if (!isMainThread) {
       }
     }
     for (const r of results) {
-      console.log(`\n■ ${K.STARTERS[r.starter].label}・${K.PLACES[r.place]}・${r.bars === "echo" ? "影重ね中（残りゲージ0）" : r.bars ? `ゲージ${r.bars}本から` : "ゲージなし"}`);
+      console.log(`\n■ ${K.startersOf(char)[r.starter].label}・${K.PLACES[r.place]}・${r.bars === "echo" ? "影重ね中（残りゲージ0）" : r.bars ? `ゲージ${r.bars}本から` : "ゲージなし"}`);
       if (loops) {
         console.log(`  いちばん長いもの ${r.hits}発（${r.damage}ダメージ）${r.ongoing ? `  ★ ${LOOP_HITS}発を超えて続くものがある` : ""}`);
         continue;

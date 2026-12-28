@@ -104,19 +104,42 @@
     crumpleFar: { label: "立ち強カウンターの先端", gap: 138, steps: [{ t: 2, act: "nHeavy" }], def: (i) => (i === 4 ? B.HEAVY : 0) },
     any: { label: "大きな隙への反撃（始動は自由）", gap: 62, steps: [] },
   };
+  // キャラごとの始動（ないキャラはソウマのもの）。ゴウには中段がなく、コマンド投げ・投げ対空・ガードできない踏みつけがある
+  const BY_CHAR = {
+    gou4: {
+      light: { label: "張り手（弱）", gap: 62, steps: [{ t: 2, act: "nLight" }] },
+      low: { label: "すね蹴り（しゃがみ弱・下段）", gap: 62, steps: [{ t: 2, act: "cLight" }] },
+      medium: { label: "頭突き（中）", gap: 66, steps: [{ t: 2, act: "nMedium" }] },
+      heavy: { label: "大張り手（立ち強）", gap: 90, steps: [{ t: 2, act: "nHeavy" }] },
+      sweep: { label: "大足払い（しゃがみ強）", gap: 86, steps: [{ t: 2, act: "cHeavy" }] },
+      jumpin: { label: "飛び込み強（ボディプレス）", gap: 175, steps: [{ t: 2, act: "jumpF" }, { t: 24, act: "nHeavy" }] },
+      throw: { label: "ベアハッグ（投げ）", gap: 60, steps: [{ t: 2, act: "throw" }] },
+      grab: { label: "岩落とし（コマンド投げ）", gap: 64, steps: [{ t: 2, act: "sMedium" }] },
+      stomp: { label: "四股踏み・大（ガード不能）", gap: 90, steps: [{ t: 2, act: "sbHeavy" }] },
+      antiAir: { label: "つかみ上げ（投げ対空）", gap: 50, steps: [{ t: 2, act: "sdMedium" }], setup: airborne },
+      crumple: { label: "立ち強カウンター", gap: 90, steps: [{ t: 2, act: "nHeavy" }], def: (i) => (i === 4 ? B.HEAVY : 0) },
+      lowMedium: { label: "膝払い（しゃがみ中）", gap: 80, steps: [{ t: 2, act: "cMedium" }] },
+      lowMediumFar: { label: "膝払いの先端", gap: 112, steps: [{ t: 2, act: "cMedium" }] },
+      heavyFar: { label: "大張り手の先端", gap: 118, steps: [{ t: 2, act: "nHeavy" }] },
+      any: { label: "大きな隙への反撃（始動は自由）", gap: 62, steps: [] },
+    },
+  };
+  const startersOf = (char) => BY_CHAR[char] || STARTERS;
+  const starterOf = (setup) => startersOf(setup.chars[0])[setup.starter];
   const PLACES = { mid: "画面中央", corner: "画面端" };
 
-  const startGap = (setup) => setup.gap || STARTERS[setup.starter].gap; // 始めの距離
+  const startGap = (setup) => setup.gap || starterOf(setup).gap; // 始めの距離
   function start(setup) {
     const { chars, starter, place, gauge, echo } = setup;
     const st = G.createGame(1, chars, { intro: false, training: true });
-    const s = STARTERS[starter];
+    const s = starterOf(setup);
     const [a, d] = st.fighters;
     if (echo) {
       // 影重ね（3ゲージ技）を出して、影が付いたところから始める
       a.gauge = 3 * G.GAUGE_FULL;
       G.step(st, [B.SUPER3, 0]);
-      for (let i = 0; i < 100 && !(a.echo && a.echo.now); i++) G.step(st, [0, 0]);
+      // ゴウの金剛は影ではなく、構えが終わって動けるようになるまで
+      for (let i = 0; i < 100 && !(a.echo && a.echo.now) && !(a.kongo > 0 && G.isFree(a) && st.superFreeze === 0); i++) G.step(st, [0, 0]);
     }
     const x = place === "corner" ? C.STAGE_WIDTH - C.STAGE_MARGIN - CHARACTERS[chars[1]].width / 2 : 480;
     d.x = Math.round(x * S);
@@ -237,7 +260,7 @@
   //   spend: false＝ゲージを使わない。margin: 2＝人が押せる手順だけ（expandSafe）
   //   by: "hits" ならダメージではなく当たった数の多い順に探す（永久コンボ探し）
   function search(setup, { limit = 300, depth = 60, maxHits = 40, keep = 400, by = "damage", spend = true, margin = 0 } = {}) {
-    const first = STARTERS[setup.starter];
+    const first = starterOf(setup);
     const st = start(setup);
     const found = new Map(); // 技の並び → いちばんよいもの
     let nodes = [];
@@ -307,7 +330,7 @@
   }
 
   function starterInput(setup, st, t) {
-    return inputAt(STARTERS[setup.starter].steps, t, st.fighters[0]);
+    return inputAt(starterOf(setup).steps, t, st.fighters[0]);
   }
   // 手順の t フレーム目の入力。向きは押し始めた時のもの
   function inputAt(steps, t, f, memo) {
@@ -335,7 +358,7 @@
   // 手順どおりに押して、連続技の結果を返す。watch(st, t) は毎フレーム呼ぶ（動画用）
   function replay(setup, steps, { defence = null, after = 90, watch = null } = {}) {
     const st = start(setup);
-    const s = STARTERS[setup.starter];
+    const s = starterOf(setup);
     const d = st.fighters[1];
     const best = { hits: 0, damage: 0, spent: 0, gaugeEnd: 0, fake: false, moves: [], x: 0, dx: 0 };
     const memo = {};
@@ -380,7 +403,7 @@
   // なくても結果が変わらない入力を取りのぞく
   function trim(setup, row) {
     let steps = row.steps;
-    const from = STARTERS[setup.starter].steps.length || 1;
+    const from = starterOf(setup).steps.length || 1;
     for (let i = steps.length - 1; i >= from; i--) {
       const less = steps.filter((_, j) => j !== i);
       const r = replay(setup, less, { defence: "guardLow" });
@@ -391,7 +414,7 @@
 
   // それぞれの入力を何フレームずらしてもつながるか（同じ数だけ当たるか）。小さいほど難しい
   function windows(setup, row, span = 6) {
-    const from = STARTERS[setup.starter].steps.length || 1;
+    const from = starterOf(setup).steps.length || 1;
     const ok = (steps) => {
       const r = replay(setup, steps, { defence: "guardLow" });
       return !r.fake && r.hits >= row.hits && r.damage >= row.damage * 0.97;
@@ -444,7 +467,7 @@
   //   reach：始動が当たったときの距離（ピクセル）が、これより遠いとつながらない
   //   land：飛び込みのとき、当たってから着地するまでのフレーム（CPU は自分の着地に合わせて、その先をずらす）
   function compile(setup, steps) {
-    const from = STARTERS[setup.starter].steps.length;
+    const from = starterOf(setup).steps.length;
     const run = (list, gap) => {
       const r = { hit: -1, dist: 0, land: -1, count: [] };
       r.hits = replay({ ...setup, gap }, list, {
@@ -476,5 +499,5 @@
     };
   }
 
-  SF.combo = { ACTS, STARTERS, PLACES, DEFENCES, search, replay, verify, trim, windows, names, start, cloneState, compile, inputOf, lengthOf, inputAt, nameOf };
+  SF.combo = { ACTS, STARTERS, BY_CHAR, startersOf, starterOf, PLACES, DEFENCES, search, replay, verify, trim, windows, names, start, cloneState, compile, inputOf, lengthOf, inputAt, nameOf };
 })(globalThis);

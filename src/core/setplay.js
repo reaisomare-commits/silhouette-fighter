@@ -36,6 +36,22 @@
     overheadHit: { label: "落雷踵を当てた", move: "feintHeavy", gap: 80, act: "sbHeavy" },
     lowKickHit: { label: "退き払いを当てた", move: "feintLight", gap: 80, act: "sbLight" },
   };
+  // キャラごとの場面（ないキャラはソウマのもの）
+  const ADV_BY = {
+    gou4: {
+      lightBlock: { label: "張り手をガードさせた", move: "standLight", block: "stand", gap: 62, act: "nLight" },
+      lowBlock: { label: "すね蹴りをガードさせた", move: "crouchLight", block: "crouch", gap: 62, act: "cLight" },
+      mediumBlock: { label: "頭突きをガードさせた", move: "standMedium", block: "stand", gap: 66, act: "nMedium" },
+      jumpBlock: { label: "ボディプレスをガードさせた", move: "airHeavy", block: "stand", gap: 175, act: "nHeavy", jump: 24 },
+      lightHit: { label: "張り手を当てて止めた", move: "standLight", gap: 62, act: "nLight" },
+      lowHit: { label: "すね蹴りを当てて止めた", move: "crouchLight", gap: 62, act: "cLight" },
+      mediumHit: { label: "頭突きを当てて止めた", move: "standMedium", gap: 66, act: "nMedium" },
+      heavyHit: { label: "大張り手を当てた", move: "standHeavy", gap: 90, act: "nHeavy" },
+      rushHit: { label: "ぶちかまし・堅を当てた", move: "rushHeavy", gap: 100, act: "sfHeavy" },
+      stompHit: { label: "四股踏み・小を当てた", move: "stompLight", gap: 110, act: "sbLight" },
+    },
+  };
+  const advantagesOf = (char) => ADV_BY[char] || ADVANTAGES;
   const GAPS = [56, 72, 90, 112, 140, 175]; // 起き上がりのとき、どの距離で待つか
 
   // ---- 場面を作る ----
@@ -49,7 +65,9 @@
   function withEcho(st) {
     st.fighters[0].gauge = 3 * G.GAUGE_FULL;
     G.step(st, [B.SUPER3, 0]);
-    for (let i = 0; i < 100 && !(st.fighters[0].echo && st.fighters[0].echo.now); i++) G.step(st, [0, 0]);
+    const a = st.fighters[0];
+    // ゴウの金剛は影ではなく、暗転が終わって動けるようになるまで
+    for (let i = 0; i < 100 && !(a.echo && a.echo.now) && !(a.kongo > 0 && G.isFree(a) && st.superFreeze === 0); i++) G.step(st, [0, 0]);
   }
   // 起き上がり：ref＝相手が動けるようになるフレーム
   function wakeup({ chars, where, gap, echo }) {
@@ -62,7 +80,7 @@
   }
   // 自分の技のあと：ref＝自分が動けるようになるフレーム（0）
   function advantage({ chars, where, id }) {
-    const s = ADVANTAGES[id];
+    const s = advantagesOf(chars[0])[id];
     const st = G.createGame(1, chars, { intro: false, training: true });
     place(st, where, s.gap);
     const steps = s.jump ? [{ t: 2, act: "jumpF" }, { t: s.jump, act: s.act }] : [{ t: 2, act: s.act }];
@@ -83,20 +101,25 @@
   // ---- 攻め方 ----
   // { id, label, steps: [{ at: ref から何フレーム目に押すか, act }], bait: 相手の空振りに反撃するだけ }
   const startupOf = (ch, act) => {
-    const m = { nLight: "standLight", nMedium: "standMedium", nHeavy: "standHeavy", cLight: "crouchLight", cMedium: "crouchMedium", cHeavy: "crouchHeavy", throw: "throw", sbHeavy: "feintHeavy", sbLight: "feintLight", sfLight: "rushLight", sfMedium: "rushMedium", sLight: "shotLight", super1: "super1" }[act];
+    const DIR = { s: "neutral", sf: "forward", sb: "back", sd: "down" };
+    const sp = /^(s[fbd]?)(Light|Medium|Heavy)$/.exec(act);
+    const m = sp ? ch.specials[DIR[sp[1]]] + sp[2] : { nLight: "standLight", nMedium: "standMedium", nHeavy: "standHeavy", cLight: "crouchLight", cMedium: "crouchMedium", cHeavy: "crouchHeavy", throw: "throw", super1: "super1" }[act];
     return ch.moves[m].startup;
   };
   const HITS = ["nLight", "nMedium", "nHeavy", "cLight", "cMedium", "cHeavy", "throw", "sbHeavy", "sbLight", "sfLight", "sLight", "super1"];
-  function attacks(ch, oki, echo) {
+  // キャラごとに足すもの：ゴウは岩落とし（コマンド投げ）を重ねる・歩いて／ステップして出す
+  const EXTRA = { gou4: { hits: ["sMedium"], walk: ["sLight", "sMedium"] } };
+  function attacks(ch, oki, echo, charId) {
     const out = [];
     const add = (group, steps, extra = {}) => out.push({ group, steps, ...extra });
     // 重ねる・すぐ出す・少し遅らせて出す（投げ抜けや暴れを潰す）
-    for (const act of HITS) {
+    const extra = EXTRA[charId] || {};
+    for (const act of [...HITS, ...(extra.hits || [])]) {
       const base = oki ? 1 - startupOf(ch, act) : 0;
       for (const k of oki ? [1, 5, 9, 14] : [0, 3, 6, 10, 14]) add(k > (oki ? 1 : 0) ? `late:${act}` : act, [{ at: base + k, act }]);
     }
     // 歩いて・ステップして投げる／下段
-    for (const act of ["throw", "cLight", "nMedium"]) {
+    for (const act of ["throw", "cLight", "nMedium", ...(extra.walk || [])]) {
       for (const n of [1, 2, 3]) {
         const steps = [];
         for (let i = 0; i < n; i++) steps.push({ at: (oki ? 1 : 0) + i * 6, act: "walk" });
@@ -245,7 +268,7 @@
   }
 
   // ---- 得点 ----
-  const STARTER = { standLight: "light", crouchLight: "low", standMedium: "medium", crouchMedium: "lowMedium", standHeavy: "heavy", crouchHeavy: "sweep", feintHeavy: "overhead", airHeavy: "jumpin", airLight: "light", throw: "throw" };
+  const STARTER = { standLight: "light", crouchLight: "low", standMedium: "medium", crouchMedium: "lowMedium", standHeavy: "heavy", crouchHeavy: "sweep", feintHeavy: "overhead", airHeavy: "jumpin", airLight: "light", throw: "throw", grabLight: "grab", grabMedium: "grab", grabHeavy: "grab", stompHeavy: "stomp" };
   // 当てたあとに入るダメージ。values＝始動ごとのダメージ（gauge 本から）
   function worth(ch, r, values) {
     const s = r.counter && r.move === "standHeavy" ? "crumple" : STARTER[r.move];
@@ -296,7 +319,7 @@
     const defs = Object.entries(DEFENCES).filter(([, d]) => !d.gauge || gauge.opp);
     const best = new Map(); // 同じ結果になる攻め方は1つにまとめる
     let runs = 0;
-    for (const atk of attacks(ch, sit.ref > 0, echo)) {
+    for (const atk of attacks(ch, sit.ref > 0, echo, chars[0])) {
       if (!gauge.me && atk.steps.some((s) => s.act === "super1")) continue;
       const row = [];
       let ok = true;
@@ -337,5 +360,5 @@
     return { value: Math.round(value), plans, answers, defs: defs.map(([id]) => id), runs };
   }
 
-  SF.setplay = { ADVANTAGES, GAPS, DEFENCES, WAKE, wakeup, advantage, attacks, duel, solve, study };
+  SF.setplay = { ADVANTAGES, ADV_BY, advantagesOf, GAPS, DEFENCES, WAKE, wakeup, advantage, attacks, duel, solve, study };
 })(globalThis);

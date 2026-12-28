@@ -476,7 +476,7 @@
         // 空中：弱＝速い（弱へ2発まで）、中＝上の相手を落とす、強＝飛び込み。どれも足元より下には当たらない
         airLight: { name: "肘落とし", startup: 6, active: 6, recovery: null, hitAdv: 9, blockAdv: 3, damage: 40, guard: "air", hitbox: { x1: 0, x2: 62, y1: 10, y2: 62 }, push: 8, airChain: 2, airHit: "stand", counter: { adv: 4 } },
         airMedium: { name: "頭上げ", startup: 7, active: 5, recovery: null, hitAdv: 7, blockAdv: 0, damage: 65, guard: "air", hitbox: { x1: -10, x2: 64, y1: 70, y2: 175 }, push: 12, airHit: "down", counter: { float: 9 } },
-        airHeavy: { name: "ボディプレス", startup: 10, active: 8, recovery: null, hitAdv: 13, blockAdv: 4, damage: 105, guard: "air", hitbox: { x1: -20, x2: 76, y1: 4, y2: 52 }, push: 14, airHit: "down", counter: { adv: 8 } },
+        airHeavy: { name: "ボディプレス", startup: 10, active: 8, recovery: null, hitAdv: 10, blockAdv: 4, damage: 105, guard: "air", hitbox: { x1: -20, x2: 76, y1: 4, y2: 52 }, push: 14, airHit: "down", counter: { adv: 8 } },
         // ---- 必殺技 ----
         // 方向なし：岩落とし（コマンド投げ）。強いボタンほど遠くまで掴むが遅く、空振りの隙が大きい
         grabLight: { name: "岩落とし・小", kind: "throw", noTech: true, startup: 5, active: 2, recovery: 34, damage: 160, hitbox: { x1: 0, x2: 70, y1: 0, y2: 175 }, hurtExtend: { x1: 0, x2: 45, y1: 70, y2: 150 }, hold: 22, finish: 26, fall: "slow", toss: { up: 4, forward: 1 } },
@@ -493,7 +493,7 @@
         // 後ろ：四股踏み。弱・中は地面を揺らし、地上の相手には画面のどこでも当たる（shockwave。跳んでいれば当たらない）。強は足元だけで、ガードできない
         stompLight: { name: "四股踏み・小", kind: "special", startup: 20, active: 3, recovery: 22, hitAdv: 8, blockAdv: -6, damage: 50, guard: "mid", hitbox: { x1: 10, x2: 125, y1: 0, y2: 25 }, shockwave: true, push: 10, noCancel: true, airHit: "stand", counter: { adv: 6 } },
         stompMedium: { name: "四股踏み", kind: "special", startup: 24, active: 4, recovery: 30, hitAdv: "down", blockAdv: -14, damage: 100, guard: "mid", hitbox: { x1: 10, x2: 125, y1: 0, y2: 25 }, shockwave: true, push: 24, noCancel: true, fall: "slow", airHit: "down", counter: { down: 15 } },
-        stompHeavy: { name: "四股踏み・大", kind: "special", unblockable: true, startup: 30, active: 4, recovery: 30, hitAdv: 30, blockAdv: 0, damage: 90, guard: "mid", hitbox: { x1: 0, x2: 100, y1: 0, y2: 40 }, push: 10, noCancel: true, airBlock: false, airHit: "down", counter: { adv: 8 } },
+        stompHeavy: { name: "四股踏み・大", kind: "special", unblockable: true, groundOnly: true, startup: 30, active: 4, recovery: 30, hitAdv: "down", blockAdv: 0, damage: 110, guard: "mid", hitbox: { x1: 0, x2: 100, y1: 0, y2: 40 }, push: 10, noCancel: true, airBlock: false, airHit: "down", counter: { adv: 8 } },
         // ---- 空中の必殺技（1回のジャンプで1回）。方向なし・後ろ＝空中投げ、前・下＝急降下 ----
         airGrabLight: { name: "空岩落とし・小", kind: "throw", noTech: true, antiAir: true, airSlam: true, startup: 5, active: 4, recovery: null, damage: 120, hitbox: { x1: 0, x2: 62, y1: 20, y2: 150 }, landingLag: 14, hold: 18, finish: 20, fall: "slow", toss: { up: 4, forward: 1 } },
         airGrabMedium: { name: "空岩落とし", kind: "throw", noTech: true, antiAir: true, airSlam: true, startup: 7, active: 5, recovery: null, damage: 140, hitbox: { x1: 0, x2: 78, y1: 10, y2: 160 }, landingLag: 16, hold: 20, finish: 20, fall: "slow", toss: { up: 4, forward: 1 } },
@@ -532,6 +532,7 @@
     chipRate: 10, // 必殺技をガードしたときに減る体力（ダメージの何%か）
     backstepPunishRate: 125, // バックステップの止まり際に攻撃・投げを受けたときのダメージ（%。連続技の1発目だけ）
     throwInputWindow: 2, // 弱と強（4ボタンのキャラは弱と中）をこのフレーム数以内のずれで押せば「同時押し」とみなす
+    untechableThrowGuard: 4, // 投げ抜けできない投げは、のけぞり・ガード硬直・起き上がりのあと、このフレーム数のあいだ掴めない
     throwTechWindow: 8, // 投げが決まってから何フレーム以内にU＋Iを押せば投げ抜けできるか
     throwFinish: 30, // 投げきったあと、投げた側が動けるまで（F）
     backThrowFrames: 12, // 後ろ投げ（4ボタンのキャラ）：投げ抜けの受付のあと、相手を後ろへ回すのにかかる時間

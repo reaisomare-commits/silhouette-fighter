@@ -39,7 +39,7 @@ if (!isMainThread) {
   for (const where of ["mid", "corner"]) {
     for (const bars of [0, 1]) {
       for (const id of P.GAPS) jobs.push({ kind: "wake", id, where, bars, echo: false });
-      for (const id of Object.keys(P.ADVANTAGES)) jobs.push({ kind: "adv", id, where, bars, echo: false });
+      for (const id of Object.keys(P.advantagesOf(char))) jobs.push({ kind: "adv", id, where, bars, echo: false });
     }
     for (const id of P.GAPS) jobs.push({ kind: "wake", id, where, bars: 0, echo: true });
   }
@@ -49,7 +49,7 @@ if (!isMainThread) {
   let done = 0;
   const finish = () => {
     for (const r of results) {
-      const name = r.kind === "wake" ? `起き上がり・距離${r.id}${r.echo ? "・影重ね中" : ""}` : P.ADVANTAGES[r.id].label;
+      const name = r.kind === "wake" ? `起き上がり・距離${r.id}${r.echo ? "・影重ね中" : ""}` : P.advantagesOf(char)[r.id].label;
       console.log(`\n■ ${name}・${r.where === "mid" ? "画面中央" : "画面端"}・ゲージ${r.bars}本：取れる点 ${r.value}　相手の返し ${Object.entries(r.answers).map(([k, v]) => `${P.DEFENCES[k].label}${v}%`).join("・")}`);
       for (const p of r.plans) console.log(`  ${String(p.weight).padStart(3)}% ${p.group}（${p.steps.map((s) => `${s.at}:${s.act}`).join(" ")}）`);
     }
@@ -64,8 +64,8 @@ if (!isMainThread) {
     if (out) fs.writeFileSync(out, JSON.stringify({ version: SF.constants.VERSION, char, results }, null, 1));
     if (args.includes("--dry")) return;
     const file = path.join(__dirname, "../src/core/setplay-data.js");
-    fs.writeFileSync(file, `// CPU が使うセットプレイ（tools/find-setplays.js が作る。手で直さない）。ver ${SF.constants.VERSION} の数字で探したもの\n(function (root) {\n  const SF = (root.SF = root.SF || {});\n  SF.setplayData = SF.setplayData || {};\n  SF.setplayData.${char} = ${JSON.stringify(data)};\n})(globalThis);\n`);
-    console.log(`${file} に書いた（${(fs.statSync(file).size / 1024).toFixed(0)}KB）`);
+    const size = require("./data-file.js").writeCharData(file, `CPU が使うセットプレイ（tools/find-setplays.js が作る。手で直さない）。${char} は ver ${SF.constants.VERSION} の数字で探したもの`, "setplayData", char, data);
+    console.log(`${file} の ${char} を書いた（全体 ${(size / 1024).toFixed(0)}KB）`);
   };
   for (let i = 0; i < Math.min(os.cpus().length, jobs.length); i++) {
     const w = new Worker(__filename, { workerData: char });

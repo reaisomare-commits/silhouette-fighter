@@ -4100,6 +4100,15 @@ require("../src/core/autobattle.js");
     const hs = at(300, 370);
     run(hs, 60, once({ 0: B.LIGHT, 12: B.SPECIAL | B.LIGHT }));
     assert.ok(1000 - hs.fighters[1].health < 100, "のけぞっている相手を岩落とし・小で掴めてしまう");
+    // ガード硬直が切れた直後（数フレーム）は掴めない。少し間があれば掴める
+    const tick = (stun) => {
+      const t = at(300, 380);
+      Object.assign(t.fighters[1], { pose: SF.game.POSE.BLOCK, stun });
+      run(t, 60, once({ 0: B.SPECIAL | B.MEDIUM }));
+      return 1000 - t.fighters[1].health;
+    };
+    assert.strictEqual(tick(8), 0, "ガード硬直が切れた瞬間に岩落としが決まった（跳んで逃げられない）");
+    assert.strictEqual(tick(1), CH.gou4.moves.grabMedium.damage, "ガード硬直が切れて少したった相手を岩落としで掴めない");
   }
 
   // 四股踏み：小は離れた地上の相手にも当たる（跳んでいれば当たらない）。大はガードできない
@@ -4116,6 +4125,17 @@ require("../src/core/autobattle.js");
     const g2 = at(300, 385);
     run(g2, 60, once({ 0: B.SPECIAL | B.LEFT | B.MEDIUM }), () => B.RIGHT);
     assert.ok(g2.fighters[1].health > 1000 - 50, "四股踏み（中）がガードできない");
+    // 四股踏み・大は地面にだけ当たり（跳べば逃げられる）、当たればダウン
+    const hop = at(300, 385);
+    run(hop, 60, once({ 0: B.SPECIAL | B.LEFT | B.HEAVY }), (i) => (i === 24 ? B.JUMP : 0));
+    assert.strictEqual(hop.fighters[1].health, 1000, "跳んだ相手に四股踏み・大が当たった");
+    const down = at(300, 385);
+    let downed = false;
+    run(down, 150, once({ 0: B.SPECIAL | B.LEFT | B.HEAVY }), () => {
+      downed ||= down.fighters[1].pose === SF.game.POSE.DOWN;
+      return 0;
+    });
+    assert.ok(down.fighters[1].health < 1000 && downed, "四股踏み・大でダウンしない");
   }
 
   // つかみ上げ：跳んできた相手を掴む。空岩落とし：空中で空中の相手を掴む
@@ -4183,9 +4203,10 @@ require("../src/core/autobattle.js");
     for (const m of SF.autobattle.schedule({ chars: ["gou4", "soma"], levels: [2, 2], matches: 6, seed: 3, swap: true })) SF.autobattle.addMatch(sum, SF.autobattle.runMatch(m.seed, m.chars, m.levels));
     const used = new Set();
     for (const t of SF.autobattle.tables(sum)) if (/ゴウ/.test(t.title)) for (const r of t.rows) if (Number(r[2]) > 0) used.add(r[0]);
-    for (const name of ["岩落とし", "ぶちかまし・運", "ベアハッグ"]) assert.ok(used.has(name), `CPUのゴウが ${name} を使わない`);
+    assert.ok(SF.comboData.gou4 && SF.comboData.soma && SF.setplayData.gou4 && SF.setplayData.soma, "CPU用のデータにゴウとソウマの両方がない");
+    for (const name of ["岩落とし", "つかみ上げ・速", "ベアハッグ", "ぶちかまし・堅"]) assert.ok(used.has(name), `CPUのゴウが ${name} を使わない`);
   }
-  console.log("OK ゴウ: 必殺技4方向×弱中強、岩落とし（ガード中も掴む・のけぞりは掴めない）、四股踏み（地震・ガード不能）、つかみ上げ・空岩落とし、踏ん張り、張り手→頭突き→運、大地落とし（連続技の締め）、金剛（投げが伸びる・抜けられない・バーストを封じる）、CPU");
+  console.log("OK ゴウ: 必殺技4方向×弱中強、岩落とし（ガード中も掴む・のけぞりは掴めない）、四股踏み（地震・ガード不能）、つかみ上げ・空岩落とし、踏ん張り、硬直が切れた直後は岩落としで掴めない、四股踏み・大は跳べば逃げられる、張り手→頭突き→運、大地落とし（連続技の締め）、金剛（投げが伸びる・抜けられない・バーストを封じる）、CPU");
 }
 
 // 2. 速さ：60秒の試合を100回ぶん、画面なしで進める
