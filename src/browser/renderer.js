@@ -2971,35 +2971,59 @@
     }
 
     // キーコンフィグ画面。左に操作の名前、右に今のキー（札）
+    // キーの割り当ての表。左の列が移動と攻撃、右の列が同時押しの操作。each(操作, 番号, x, y, 幅, 高さ) を1つずつ呼ぶ
+    function keyColumns(top, rowH, gap, each) {
+      const left = 330;
+      const right = 480;
+      const space = 20;
+      const x0 = (C.STAGE_WIDTH - left - space - right) / 2;
+      text("移動と攻撃", x0 + 4, top, 14, "#ffcf6b", "left", "bold", true);
+      text("同時押しを1つのキーで出す（決めなくてもよい）", x0 + left + space + 4, top, 14, "#ffcf6b", "left", "bold", true);
+      KC.ACTIONS.forEach((a, r) => {
+        const row = a.how ? r - KC.BASIC : r;
+        each(a, r, a.how ? x0 + left + space : x0, top + 14 + row * (rowH + gap), a.how ? right : left, rowH);
+      });
+    }
+    // 1行の中身：操作の名前、もとの押し方、今のキー
+    function keyRow(a, x, y, w, h, color, waiting, tick) {
+      const mid = y + h / 2;
+      text(a.label, x + 28, mid + 1, 17, color, "left", "bold", true);
+      if (a.how) text(a.how, x + 160, mid + 1, 13, "rgba(243,234,216,0.6)", "left", "normal");
+      if (waiting) {
+        if (Math.floor(tick / 20) % 2 === 0) text("キーを押してください", x + w - 14, mid, 15, "#ffcf6b", "right");
+        return;
+      }
+      const label = KC.keyLabel(bindings[a.id]);
+      if (!bindings[a.id]) {
+        text(label, x + w - 18, mid + 1, 14, "rgba(243,234,216,0.5)", "right", "normal");
+        return;
+      }
+      setFont(15, "bold", false);
+      const cw = Math.max(24, ctx.measureText(label).width + 13.5);
+      keyChip(label, x + w - 14 - cw, mid, 15);
+    }
+
     function drawKeyConfig(screen, tick) {
       drawBackground();
       dim(0.65);
       heading("キーコンフィグ", 38, 30);
-      text("操作をえらんで Enter を押し、使いたいキーを押してください（ほかの操作と同じキーなら入れ替わります）", C.STAGE_WIDTH / 2, 76, 13, "#ffd8a0", "center", "normal");
-      const w = 440;
-      const x = (C.STAGE_WIDTH - w) / 2;
-      const rowH = 32;
-      const top = 96;
-      KC.ROWS.forEach((row, r) => {
-        const y = top + r * (rowH + 4) + (row.kind === "action" ? 0 : 10);
+      text("操作をえらんで Enter を押し、使いたいキーを押してください（ほかの操作と同じキーなら入れ替わります）", C.STAGE_WIDTH / 2, 74, 13, "#ffd8a0", "center", "normal");
+      keyColumns(98, 32, 3, (a, r, x, y, w, h) => {
         const sel = r === screen.cursor;
-        menuRow(x, y, w, rowH, sel);
-        if (row.kind !== "action") {
-          text(row.label, C.STAGE_WIDTH / 2, y + rowH / 2 + 1, 18, sel ? PAPER : "rgba(243,234,216,0.6)", "center", "bold", true);
-          return;
-        }
-        text(row.label, x + 34, y + rowH / 2 + 1, 19, sel ? PAPER : "rgba(243,234,216,0.75)", "left", "bold", true);
-        if (sel && screen.waiting) {
-          if (Math.floor(tick / 20) % 2 === 0) text("キーを押してください", x + w - 16, y + rowH / 2, 16, "#ffcf6b", "right");
-          return;
-        }
-        const label = KC.keyLabel(bindings[row.id]);
-        setFont(15, "bold", false);
-        const cw = Math.max(24, ctx.measureText(label).width + 13.5);
-        keyChip(label, x + w - 16 - cw, y + rowH / 2, 15);
+        menuRow(x, y, w, h, sel);
+        keyRow(a, x, y, w, h, sel ? PAPER : "rgba(243,234,216,0.75)", sel && screen.waiting, tick);
+      });
+      KC.ROWS.forEach((row, r) => {
+        if (row.kind === "action") return;
+        const w = 240;
+        const x = C.STAGE_WIDTH / 2 + (row.kind === "reset" ? -w - 10 : 10);
+        const sel = r === screen.cursor;
+        menuRow(x, 438, w, 32, sel);
+        text(row.label, x + w / 2, 455, 17, sel ? PAPER : "rgba(243,234,216,0.6)", "center", "bold", true);
       });
       if (screen.message) text(screen.message, C.STAGE_WIDTH / 2, C.STAGE_HEIGHT - 46, 14, "#cfe3ff", "center", "normal");
-      hint(screen.waiting ? "使いたいキーを押す　Esc：やめる" : "↑↓：えらぶ　Enter：キーを変える　Esc：もどる");
+      const row = KC.ROWS[screen.cursor];
+      hint(screen.waiting ? `使いたいキーを押す　Esc：やめる${row.how ? "　Delete：キーをなしにする" : ""}` : "↑↓←→：えらぶ　Enter：キーを変える　Esc：もどる");
       ctx.textAlign = "left";
     }
 
@@ -3039,6 +3063,7 @@
           ["基本の連続技", "{LIGHT} → {LIGHT} → {MEDIUM} → 前＋{SPECIAL}＋{MEDIUM}"],
           ["下段の連続技", "{DOWN} を押したまま {LIGHT} → {MEDIUM} → {HEAVY}"],
           ["空中コンボ", "{MEDIUM} → {DOWN}＋{SPECIAL}＋{HEAVY} → {JUMP} → {LIGHT} → {LIGHT} → {MEDIUM} → 必殺技"],
+          ["ダウンする技", "倒れるまで少し当たり判定が残る。キャンセルや飛び道具なら続く"],
           ["コンボ補正", "連続技は2発目90%、3発目80%…とダメージが下がる"],
         ],
         tip: "体力バーの朱色は今減った分です。連続技の途中や最後に、ゲージの技も使えます（次のページ）。",
@@ -3046,14 +3071,14 @@
       {
         title: "ゲージ",
         rows: [
-          ["{MEDIUM}＋{HEAVY}", "キャンセル（0.5本）：動きを途中で止める。停止中に押した方向へ勢いがつく"],
+          ["{MEDIUM}＋{HEAVY}", "キャンセル（0.5本）：いつでも動きを止める。停止中に押した方向へ勢いがつく"],
           ["{SPECIAL}＋{LIGHT}＋{MEDIUM}", "1ゲージ技：出だしが無敵。連続技の締めや切り返しに。必殺技からも出せる"],
           ["{SPECIAL}＋{MEDIUM}＋{HEAVY}", "3ゲージ技：遠くまで踏み込む大技。出だしが無敵"],
           ["{LIGHT}＋{MEDIUM}＋{HEAVY}", "バースト（2本）：やられている間かダウン中に吹き飛ばす。ガードできる"],
           ["{SPECIAL}＋ガード", "ゲージガード：押している間ゲージが減る。相手と大きく離れ、削られない"],
           ["ゲージの溜まり方", "攻撃を当てる・受ける・防ぐ・前に出ると溜まる。最大3本。下がり続けると減る"],
         ],
-        tip: "ゲージ技を受けている間は、バーストを出せません。トレーニングでは G キーでゲージが満タンになります。",
+        tip: "ゲージ技を受けている間は、バーストを出せません。同時押しは「キーの変更」で1つのキーにできます。",
       },
       // 4ボタンのキャラは技が多いので、通常技と必殺技の2ページ
       ...CHAR_IDS.flatMap((id) =>
@@ -3267,18 +3292,13 @@
     }
 
     function drawKeysPage(top) {
-      const w = 420;
-      const x = (C.STAGE_WIDTH - w) / 2;
-      KC.ACTIONS.forEach((a, r) => {
-        const y = top + 8 + r * 38;
-        inkPanel(x, y, w, 34, 0.55);
-        text(a.label, x + 16, y + 17, 17, PAPER, "left", "bold", true);
-        const label = KC.keyLabel(bindings[a.id]);
-        setFont(15, "bold", false);
-        keyChip(label, x + w - 16 - Math.max(24, ctx.measureText(label).width + 13.5), y + 17, 15);
+      keyColumns(top + 8, 32, 3, (a, r, x, y, w, h) => {
+        inkPanel(x, y, w, h, 0.55);
+        keyRow(a, x, y, w, h, PAPER, false, 0);
       });
-      const by = top + 8 + KC.ACTIONS.length * 38 + 8;
-      menuRow(x, by, w, 38, true);
+      const w = 420;
+      const by = top + 8 + 14 + (KC.ACTIONS.length - KC.BASIC) * 35 + 8;
+      menuRow((C.STAGE_WIDTH - w) / 2, by, w, 38, true);
       text("Enter：キーを変える", C.STAGE_WIDTH / 2, by + 20, 18, PAPER, "center", "bold", true);
     }
 

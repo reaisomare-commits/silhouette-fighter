@@ -729,7 +729,7 @@
         // 空中の必殺技：ジャンプ1回ごとに、使うかとその種類を決める
         if (cpu.airPlan === "undecided") cpu.airPlan = chance(cpu, 60) ? pick(cpu, AIR_PLANS) : null;
         // 相手も跳んできて近ければ、予定を変えて空中の対空
-        if (!o.onGround && o.pose === POSE.JUMP && realDist < 110 && !me.airSpecialUsed && chance(cpu, lv.antiAir / 12)) cpu.airPlan = "riseMedium";
+        if (!o.onGround && o.pose === POSE.JUMP && realDist < 110 && !me.airSpecialUsed && chance(cpu, lv.antiAir / 5)) cpu.airPlan = "riseMedium";
         if (cpu.airPlan && !me.airSpecialUsed) {
           const plan = cpu.airPlan;
           const height = (SF.constants.GROUND_Y * S - me.y) / S;

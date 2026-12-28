@@ -16,7 +16,18 @@
     { id: "MEDIUM", label: "中攻撃", button: BUTTON.MEDIUM },
     { id: "HEAVY", label: "強攻撃", button: BUTTON.HEAVY },
     { id: "SPECIAL", label: "必殺技", button: BUTTON.SPECIAL },
+    // ここから下は、同時押しの操作を1つのキーで出すためのもの。割り当てなくてもよい（初期値は「なし」）。how＝もとの押し方
+    { id: "THROW", label: "投げ", button: BUTTON.THROW, how: "弱＋中" },
+    { id: "CANCEL", label: "キャンセル", button: BUTTON.CANCEL, how: "中＋強" },
+    { id: "BURST", label: "バースト", button: BUTTON.BURST, how: "弱＋中＋強" },
+    { id: "SUPERONE", label: "1ゲージ技", button: BUTTON.SUPER1, how: "必殺技＋弱＋中" },
+    { id: "SUPERTHREE", label: "3ゲージ技", button: BUTTON.SUPER3, how: "必殺技＋中＋強" },
+    { id: "GAUGEGUARD", label: "ゲージガード", button: BUTTON.GAUGE_GUARD, how: "必殺技＋後ろ" },
+    { id: "SPECIALLIGHT", label: "弱の必殺技", button: BUTTON.SPECIAL_LIGHT, how: "必殺技＋弱" },
+    { id: "SPECIALMEDIUM", label: "中の必殺技", button: BUTTON.SPECIAL_MEDIUM, how: "必殺技＋中" },
+    { id: "SPECIALHEAVY", label: "強の必殺技", button: BUTTON.SPECIAL_HEAVY, how: "必殺技＋強" },
   ];
+  const isCombo = (id) => !!ACTIONS.find((a) => a.id === id).how;
 
   const DEFAULTS = Object.freeze({
     LEFT: "KeyA",
@@ -27,6 +38,16 @@
     MEDIUM: "KeyI",
     HEAVY: "KeyO",
     SPECIAL: "KeyP",
+    // 同時押しの操作は、はじめはどのキーにも入れない（空の文字＝なし）
+    THROW: "",
+    CANCEL: "",
+    BURST: "",
+    SUPERONE: "",
+    SUPERTHREE: "",
+    GAUGEGUARD: "",
+    SPECIALLIGHT: "",
+    SPECIALMEDIUM: "",
+    SPECIALHEAVY: "",
   });
 
   const defaults = () => Object.assign({}, DEFAULTS);
@@ -110,9 +131,11 @@
   }
 
   // 操作 action にキー code を割り当てる。ほかの操作がそのキーを使っていたら、2つのキーを入れ替える。
-  // 入れ替えた相手の操作の id を返す（入れ替えなしなら null）
+  // 入れ替えた相手の操作の id を返す（入れ替えなしなら null）。
+  // まだキーのない同時押しの操作に、移動や攻撃のキーは入れられない（移動や攻撃のキーがなくなってしまうため）。そのときは false
   function assign(bindings, action, code) {
     const other = ACTIONS.find((a) => a.id !== action && bindings[a.id] === code);
+    if (other && !other.how && !bindings[action]) return false;
     if (other) bindings[other.id] = bindings[action];
     bindings[action] = code;
     return other ? other.id : null;
@@ -126,7 +149,7 @@
       const code = obj[a.id];
       if (typeof code === "string" && !isReserved(code)) b[a.id] = code;
     }
-    const codes = ACTIONS.map((a) => b[a.id]);
+    const codes = ACTIONS.map((a) => b[a.id]).filter((c) => c);
     if (new Set(codes).size !== codes.length) return defaults(); // 同じキーが2つの操作に入っていたら使わない
     if (obj.labels && typeof obj.labels === "object") for (const [c, k] of Object.entries(obj.labels)) rememberKey(c, k);
     return b;
@@ -145,7 +168,7 @@
   // キー（code）→ ボタンのビット
   function keyToButton(bindings) {
     const map = {};
-    for (const a of ACTIONS) map[bindings[a.id]] = a.button;
+    for (const a of ACTIONS) if (bindings[a.id]) map[bindings[a.id]] = a.button;
     return map;
   }
 
@@ -157,10 +180,11 @@
 
   // ---- キーコンフィグ画面 ----
   // 行：変えられる操作のあと、「初期値にもどす」「もどる」
-  const ROWS = ACTIONS.map((a) => ({ kind: "action", id: a.id, label: a.label })).concat([
+  const ROWS = ACTIONS.map((a) => ({ kind: "action", id: a.id, label: a.label, how: a.how })).concat([
     { kind: "reset", label: "初期値にもどす" },
     { kind: "back", label: "もどる" },
   ]);
+  const BASIC = ACTIONS.filter((a) => !a.how).length; // 左の列（移動と攻撃）の数。右の列は同時押しの操作
 
   function createScreen() {
     return { cursor: 0, waiting: false, message: "" };
@@ -173,7 +197,10 @@
     const row = ROWS[screen.cursor];
     if (action === "up") screen.cursor = (screen.cursor + n - 1) % n;
     else if (action === "down") screen.cursor = (screen.cursor + 1) % n;
-    else if (action === "back") return { close: true };
+    else if (action === "left" || action === "right") {
+      // 左右の列を行き来する
+      if (row.kind === "action") screen.cursor = row.how ? Math.min(screen.cursor - BASIC, BASIC - 1) : screen.cursor + BASIC;
+    } else if (action === "back") return { close: true };
     else if (action === "ok") {
       if (row.kind === "back") return { close: true };
       if (row.kind === "reset") {
@@ -185,11 +212,11 @@
       screen.message = "";
       return null;
     }
-    if (action === "up" || action === "down") screen.message = "";
+    if (action !== "ok") screen.message = "";
     return null;
   }
 
-  // キー待ちのときに押されたキー。Esc で取り消し
+  // キー待ちのときに押されたキー。Esc で取り消し。同時押しの操作は、Delete で「なし」にできる
   function pressKey(screen, bindings, code) {
     if (!screen.waiting) return null;
     const row = ROWS[screen.cursor];
@@ -198,11 +225,21 @@
       screen.message = "変更をやめました";
       return null;
     }
+    if (isCombo(row.id) && code === "Delete") {
+      bindings[row.id] = "";
+      screen.waiting = false;
+      screen.message = `${row.label}のキーをなしにしました`;
+      return { changed: true };
+    }
     if (isReserved(code)) {
       screen.message = `${keyLabel(code)} は使えません。ほかのキーを押してください`;
       return null;
     }
     const swapped = assign(bindings, row.id, code);
+    if (swapped === false) {
+      screen.message = `${keyLabel(code)} は移動か攻撃で使っています。ほかのキーを押してください`;
+      return null;
+    }
     screen.waiting = false;
     const label = (id) => ACTIONS.find((a) => a.id === id).label;
     screen.message = swapped
@@ -213,5 +250,5 @@
     return { changed: true };
   }
 
-  SF.keyconfig = { ACTIONS, DEFAULTS, ROWS, defaults, isReserved, keyLabel, rememberKey, assign, fromSaved, toSaved, keyToButton, buttonLabel, createScreen, press, pressKey };
+  SF.keyconfig = { ACTIONS, BASIC, DEFAULTS, ROWS, defaults, isReserved, keyLabel, rememberKey, assign, fromSaved, toSaved, keyToButton, buttonLabel, createScreen, press, pressKey };
 })(globalThis);

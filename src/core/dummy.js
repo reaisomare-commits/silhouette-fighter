@@ -13,7 +13,7 @@
     { id: "jump", label: "ジャンプをくり返す" },
     { id: "guardAir", label: "ジャンプして空中ガード" },
     { id: "gaugeGuard", label: "ゲージガード" },
-    { id: "burst", label: "連続技をバースト" },
+    { id: "burst", label: "ランダムにバースト" },
   ];
 
   // 攻撃をくり返すときの順番
@@ -22,15 +22,32 @@
     "airShotLight", "airShotMedium", "airShotHeavy", "airRushLight", "airRushMedium", "airRushHeavy", "airRiseLight", "airRiseMedium", "airRiseHeavy"]; // 4ボタンのキャラ
   const CYCLE = 75; // 1つの技を出してから次の技までのフレーム
   const NEAR = 120; // これより離れていたら歩いて近づく（ピクセル）
+  const BURST_HIT = 30; // 1発受けるごとに、バーストを出すと決める確率（%）
+  const BURST_DOWN = 50; // ダウンしたときに、バーストを出すと決める確率（%）
   const THROW_NEAR = 70; // 投げのときはここまで近づく
 
   function createDummy() {
-    return { mode: 0, t: 0 };
+    return { mode: 0, t: 0, rng: SF.rng.createRng(1), combo: 0, pose: null, burstWait: -1 };
   }
 
   function nextMode(d) {
     d.mode = (d.mode + 1) % MODES.length;
     d.t = 0;
+    d.burstWait = -1;
+  }
+
+  // ランダムにバースト：攻撃を受けるたびと、ダウンしたときに、出すかどうかと出すまでの間をくじで決める
+  function burstInput(d, state, me) {
+    const roll = (n) => SF.rng.nextInt(d.rng, n);
+    const down = me.pose === SF.game.POSE.DOWN;
+    if (me.combo === 0) d.burstWait = -1;
+    if (d.burstWait < 0 && me.combo > d.combo && roll(100) < BURST_HIT) d.burstWait = roll(12);
+    if (d.burstWait < 0 && down && d.pose !== me.pose && roll(100) < BURST_DOWN) d.burstWait = roll(25);
+    d.combo = me.combo;
+    d.pose = me.pose;
+    if (d.burstWait < 0 || state.hitstop > 0) return 0;
+    d.burstWait -= 1;
+    return d.burstWait < 0 && SF.game.canBurst(me) ? BUTTON.BURST : 0;
   }
 
   // 練習相手のこのフレームの入力を作る。index は練習相手が何番目のキャラか
@@ -44,8 +61,7 @@
     const threatened = opp.move !== null || me.pose === SF.game.POSE.BLOCK;
 
     if (mode === "gaugeGuard") return threatened ? back | BUTTON.SPECIAL : 0;
-    // 3発目を受けたらバースト
-    if (mode === "burst") return me.combo >= 3 && state.frame % 2 === 0 ? BUTTON.LIGHT | BUTTON.MEDIUM | BUTTON.HEAVY : 0;
+    if (mode === "burst") return burstInput(d, state, me);
     if (mode === "guardStand") return threatened ? back : 0;
     if (mode === "guardTech") {
       // 掴まれたらすぐ投げと同じ同時押し（押しっぱなしでは出ないので、1フレームおきに押す）
