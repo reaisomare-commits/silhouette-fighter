@@ -430,9 +430,9 @@
         throw: { name: "巻き投げ", kind: "throw", startup: 5, active: 2, recovery: 22, damage: 120, hitbox: { x1: 0, x2: 52, y1: 0, y2: 150 }, fall: "slow", toss: { up: 6.6, forward: 1.6 } },
         // ---- ゲージ技（地上だけ）。hits＝何フレーム目に何ダメージの攻撃が当たるか。最後の1発で blow の速さで吹き飛ばす。minRate＝コンボ補正でこれより下がらない（%） ----
         // 1ゲージ：出だしが無敵の、連続技の締め・切り返し
-        super1: { name: "重環掌", kind: "super", cost: 1, freeze: 24, startup: 7, active: 22, recovery: 28, hitAdv: "down", blockAdv: -22, damage: 210, guard: "mid", hitbox: { x1: 0, x2: 96, y1: 40, y2: 150 }, push: 20, lunge: { from: 3, to: 26, speed: 4 }, emergeInvincible: 9, airBlock: false, airHit: "down", hits: [{ at: 7, damage: 50 }, { at: 16, damage: 50 }, { at: 25, damage: 110 }], minRate: 30, blow: { up: 8, forward: 7 } },
-        // 3ゲージ：遠くまで踏み込む、一発逆転の大技
-        super3: { name: "天環雷轟", kind: "super", cost: 3, freeze: 50, startup: 8, active: 41, recovery: 40, hitAdv: "down", blockAdv: -32, damage: 400, guard: "mid", hitbox: { x1: -10, x2: 118, y1: 0, y2: 190 }, push: 24, lunge: { from: 2, to: 10, speed: 15 }, emergeInvincible: 16, airBlock: false, airHit: "down", hits: [{ at: 8, damage: 40 }, { at: 15, damage: 30 }, { at: 22, damage: 30 }, { at: 29, damage: 30 }, { at: 45, damage: 270 }], minRate: 50, blow: { up: 13, forward: 8 } },
+        super1: { name: "重環掌", kind: "super", cost: 1, freeze: 24, startup: 7, active: 22, recovery: 28, hitAdv: "down", blockAdv: -22, damage: 210, guard: "mid", hitbox: { x1: 0, x2: 96, y1: 40, y2: 150 }, push: 20, lunge: { from: 3, to: 26, speed: 6 }, emergeInvincible: 28, airBlock: false, airHit: "down", hits: [{ at: 7, damage: 50 }, { at: 16, damage: 50 }, { at: 25, damage: 110 }], minRate: 30, blow: { up: 8, forward: 7 } },
+        // 3ゲージ：自分を強化する。少し遅れて同じ動きをする影（数字は BATTLE.echo）が付く。暗転が終わればすぐ動ける
+        super3: { name: "影重ね", kind: "super", cost: 3, freeze: 40, startup: 1, active: 1, recovery: 0, hitAdv: 0, blockAdv: 0, damage: 0, guard: "mid", hitbox: null, push: 0, echo: true },
         // バースト（共通）：のけぞり・ダウンから出す。ダメージはなく、area に入った相手を吹き飛ばす。
         //   無敵は invincible フレーム目まで。ガードされると、相手は blockStun フレームで動けるので反撃される。ゲージ技を受けている間は出せず、ゲージ技を出している相手には効かない。
         //   発生は、弱攻撃を当てた側が次を出さずに待てばガードが間に合い、中・強攻撃や連続技の続きを出していると当たる長さ
@@ -503,6 +503,11 @@
     //   その間、当てた側が動けない時間＋ extra フレームだけ当たり判定が残る（飛び道具なら projectile ＋ extra。長くても limit）。1つの連続技で max 回まで
     tumble: { slowUp: 5.2, slowGravity: 0.4, hopUp: 3, bounceUp: 7.2, extra: 3, projectile: 30, limit: 45, max: 3, cancelTime: 40, downCut: 20 },
     // ゲージガード（共通）：必殺技ボタンを押したままガード。1フレームに drain（1本＝10000）減る。離れる距離が push %＋ pushAdd ピクセルになり、削られない
+    // 影重ね（3ゲージ技）：frames の間、delay フレーム前の自分と同じ動きをする影が付く。影の攻撃は damageRate %のダメージで、止まる時間は hitstop。
+    //   lift＝影の攻撃が、浮いている相手に届く高さをどれだけ足すか（ダウンする技のあとを追撃できるように）。gaugeRate＝その間に自分のゲージが溜まる割合（%）
+    //   影がいる間、相手はバーストを出せない
+    //   mixup＝影か本人の下段（中段）を防いでから何フレーム以内に、もう片方の中段（下段）が来たらガードできないか
+    echo: { frames: 360, delay: 12, mixup: 16, damageRate: 50, hitstop: 6, lift: 40, gaugeRate: 50 },
     gaugeGuard: { drain: 42, push: 200, pushAdd: 40 },
     burstWindow: 4, // バーストの同時押し（弱＋中＋強）のずれを、何フレームまで許すか
     superFreeze: 40, // ゲージ技を出した瞬間に、画面が止まる時間（F。暗転）

@@ -148,8 +148,7 @@
   const CANCEL = BUTTON.MEDIUM | BUTTON.HEAVY;
   const BURST = BUTTON.LIGHT | BUTTON.MEDIUM | BUTTON.HEAVY;
   const GAUGE4 = {
-    super3: 55, // 連続技の締めを3ゲージ技にする（相手の体力が killHealth 以下なら必ず使おうとする）
-    killHealth: 320,
+    super3: 55, // 連続技の途中で3ゲージ技（影重ね）を使い、そのまま攻め続ける
     super1: 45, // 連続技の締めを1ゲージ技にする（2本以上あるときは、3本ためるために少し控える）
     reversal: 40, // 見えた相手の技に、1ゲージ技の無敵で切り返す
     burst: 60, // 連続技を burstDamage より多く受けたらバースト（連続技1回ごとに決める）
@@ -522,14 +521,15 @@
             const behind = (me.facing === 1 ? me.x / S : SF.constants.STAGE_WIDTH - me.x / S) < 220;
             next = behind ? "rushHeavy" : pick(cpu, ENDERS);
             // ゲージがあれば、ゲージ技で締める
-            if (SF.game.hasBars(me, 3) && chance(cpu, opp.health <= GAUGE4.killHealth ? lv.superUse : (lv.superUse * GAUGE4.super3) / 100)) next = "super3";
+            if (SF.game.hasBars(me, 3) && chance(cpu, (lv.superUse * GAUGE4.super3) / 100)) next = "super3";
             else if (SF.game.hasBars(me, 1) && chance(cpu, (lv.superUse * GAUGE4.super1 * (SF.game.hasBars(me, 2) ? 0.6 : 1)) / 100)) next = "super1";
           }
           cpu.comboStep += 1;
           cpu.comboPressedFor = cpu.myMoveId;
           const down = cpu.comboFrom.startsWith("crouch") ? BUTTON.DOWN : 0;
           if (next === "super") cpu.queue.push(down, down | SUPER);
-          else if (next === "super1" || next === "super3") cpu.queue.push(0, next === "super1" ? SUPER1 : SUPER3);
+          else if (next === "super1") cpu.queue.push(0, SUPER1);
+          else if (next === "super3") cpu.queue.push(0, SUPER3, ...Array(CHARACTERS[me.charId].moves.super3.freeze).fill(0), BUTTON.MEDIUM); // 暗転のあとすぐ動けるので、中攻撃からもう一度
           else if (next === "crouchSpecial") cpu.queue.push(BUTTON.DOWN, BUTTON.DOWN | BUTTON.SPECIAL);
           else if (next === "crouchLight") cpu.queue.push(BUTTON.DOWN, BUTTON.DOWN | BUTTON.LIGHT);
           else if (next === "crouchMedium") cpu.queue.push(BUTTON.DOWN, BUTTON.DOWN | BUTTON.MEDIUM);

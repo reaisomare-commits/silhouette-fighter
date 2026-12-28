@@ -3297,6 +3297,7 @@ require("../src/core/autobattle.js");
     ds.fighters[1].gauge = SF.game.gaugeMax(ds.fighters[1]);
     SF.game.step(ds, [0, SF.dummy.input(dm, ds, 1)]);
     if (ds.fighters[1].move) shown.add(ds.fighters[1].move);
+    if (ds.fighters[1].echo) shown.add("super3"); // 影重ねは、技の動きがなくすぐ動ける
   }
   assert.strictEqual(shown.size, 33, `練習相手が出さない技がある（${[...shown]}）`);
   roster.active = legacyRoster;
@@ -3347,15 +3348,27 @@ require("../src/core/autobattle.js");
     for (const seq of [[P | a | b], [P, P | a | b], [P | a, P | a, P | a | b], [P | b, P | a | b], [a | b, a | b | P], [a, a | b, a | b | P]]) {
       const { st, f } = make(300, [bars, 0]);
       for (const k of seq) SF.game.step(st, [k, 0]);
-      if (f.move !== name) run(st, 1, seq.at(-1));
-      assert.strictEqual(f.move, name, `${name} が出ない ${seq}`);
+      if (name === "super1" ? f.move !== name : !f.echo) run(st, 1, seq.at(-1));
+      assert.ok(name === "super1" ? f.move === name : f.echo && !f.move, `${name} が出ない ${seq}`);
       assert.strictEqual(f.gauge, 0);
     }
     const { st, f } = make(300, [bars - 0.1, 0]);
     run(st, 1, P | a | b);
     assert.strictEqual(f.move, name === "super1" ? "shotMedium" : "shotHeavy", "足りなければ必殺技");
     assert.ok(f.gauge >= (bars - 0.1) * BAR);
-    // 当たる：ダメージと、最後に吹き飛んでダウン
+    if (name === "super3") continue;
+    // 当たる：ダメージと、最後に吹き飛んでダウン。少し離れた所からも全部当たる
+    const far = make(185, [bars, 0]);
+    run(far.st, 1, P | a | b);
+    until(far.st, () => far.d.pose === POSE.DOWN, 0, 0, 300);
+    assert.strictEqual(1000 - far.d.health, moves[name].damage, `${name} 離れた所から`);
+    // 打ち終わるまで無敵、そのあとの隙には攻撃が当たる
+    const v = make(400, [bars, 0]);
+    run(v.st, 1, P | a | b);
+    until(v.st, () => {
+      if (v.f.move && !v.st.superFreeze) assert.strictEqual(!SF.game.hurtbox(v.f), v.f.moveFrame < moves[name].startup + moves[name].active, `無敵 ${v.f.moveFrame}F目`);
+      return !v.f.move;
+    });
     const h = make(90, [bars, 0]);
     run(h.st, 1, P | a | b);
     until(h.st, () => h.d.pose === POSE.DOWN, 0, 0, 300);
@@ -3370,8 +3383,8 @@ require("../src/core/autobattle.js");
     assert.ok(1000 - g.d.health <= moves[name].damage / 10, "削りだけ");
     assert.ok(g.f.move === name && moves[name].startup + moves[name].active + moves[name].recovery - 1 - g.f.moveFrame >= 15, "反撃できる");
   }
-  // 連続技から：弱 → 弱 → 中 → 1ゲージ技・3ゲージ技、必殺技（弱の突進）からも。空中コンボの途中の相手にも当たる
-  for (const [end, bars, least] of [[P | U | I, 1, 180], [P | I | O, 3, 280]]) {
+  // 連続技から：弱 → 弱 → 中 → 1ゲージ技、必殺技（弱の突進）からも。空中コンボの途中の相手にも当たる
+  for (const [end, bars, least] of [[P | U | I, 1, 180]]) {
     for (const route of [[U, U, I, end], [D | I, end], [P | R | U, end], [I, P | D | O, end]]) {
       const { st, f, d } = make(62, [bars, 0]);
       let k = 0;
@@ -3385,7 +3398,7 @@ require("../src/core/autobattle.js");
         hits = Math.max(hits, d.combo);
       }
       assert.strictEqual(k, route.length);
-      assert.strictEqual(hits, route.length - 1 + (bars === 1 ? 3 : 5), `つながらない ${route}`);
+      assert.strictEqual(hits, route.length - 1 + 3, `つながらない ${route}`);
       assert.ok(1000 - d.health >= least, `ダメージが小さい ${1000 - d.health}`);
     }
   }
@@ -3565,7 +3578,7 @@ require("../src/core/autobattle.js");
       assert.ok(d.health < hp, "反撃が当たらない");
     }
     // ゲージ技を受けている間は出せない（ゲージも減らない）。ゲージ技が終われば、ダウン中に出せる
-    for (const [press, bars] of [[P | U | I, 1], [P | I | O, 3]]) {
+    for (const [press, bars] of [[P | U | I, 1]]) {
       const { st, f, d } = make(70, [bars, 2]);
       run(st, 1, press);
       until(st, () => d.combo > 0);
@@ -3728,6 +3741,92 @@ require("../src/core/autobattle.js");
       }
     }
   }
+  // 3ゲージ技（影重ね）：暗転のあとすぐ動ける。影が少し遅れて同じ動きをし、同じ技がもう1回当たる
+  {
+    const echo = SF.characters.BATTLE.echo;
+    const cast = (gap, gauges = [3, 0]) => {
+      const r = make(gap, gauges);
+      run(r.st, 1, P | I | O);
+      assert.ok(r.f.echo && r.f.gauge === 0 && r.st.superFreeze > 0);
+      until(r.st, () => r.st.superFreeze === 0);
+      return r;
+    };
+    {
+      const { st, f } = cast(400);
+      run(st, 1, U);
+      assert.strictEqual(f.move, "standLight", "暗転のあとすぐ動けない");
+      const xs = [];
+      for (let i = 0; i < 60; i++) {
+        xs.push(`${f.x},${f.y},${f.move},${f.moveFrame}`);
+        SF.game.step(st, [i < 25 ? R : i === 25 ? J | R : i === 40 ? O : 0, 0]);
+        const now = f.echo.now;
+        if (i > echo.delay) assert.ok(xs.includes(`${now.x},${now.y},${now.move},${now.moveFrame}`), "影が同じ動きをしない");
+      }
+      let left = 60;
+      until(st, () => (left++, !f.echo), 0, 0, 400);
+      assert.ok(Math.abs(left - echo.frames) <= 3, `影の時間 ${left}`);
+    }
+    // 影の攻撃：同じ技が2回目として当たり、ダメージは半分。ダウンする技は、倒れる前に影が追撃する
+    for (const press of [U, I, O, D | U, D | I, D | O, P | U, P | R | U, P | R | O, P | D | U, P | D | I, P | D | O, P | L | U, P | L | O]) {
+      const { st, d } = cast(60);
+      run(st, echo.delay + 2);
+      run(st, 1, press);
+      let hits = 0;
+      for (let i = 0; i < 130; i++) {
+        run(st, 1);
+        hits = Math.max(hits, d.combo);
+      }
+      assert.strictEqual(hits, 2, `影が当たらない ${press}`);
+      if (press === U) assert.strictEqual(1000 - d.health, 30 + Math.floor((30 * echo.damageRate) / 100 * 0.9));
+    }
+    // 本人がやられたら、影の攻撃も止まる
+    {
+      const { st, f, d } = cast(60);
+      run(st, echo.delay + 2);
+      run(st, 1, 0, U);
+      run(st, 1, O);
+      until(st, () => f.pose === POSE.HIT);
+      const hp = d.health;
+      run(st, 30);
+      assert.strictEqual(d.health, hp);
+    }
+    // 影がいる間、相手はバーストを出せない。消えれば出せる
+    {
+      const { st, f, d } = cast(60, [3, 3]);
+      run(st, 1, D | O);
+      until(st, () => d.pose === POSE.LAUNCH);
+      for (let i = 0; i < 30; i++) {
+        SF.game.step(st, [0, i % 2 ? U | I | O : 0]);
+        assert.ok(d.move !== "burst" && d.gauge === 3 * BAR, "影がいるのにバーストが出た");
+      }
+      until(st, () => !f.echo, 0, 0, 500);
+      d.x = f.x + 60 * S;
+      run(st, 1, D | O);
+      until(st, () => d.pose === POSE.LAUNCH);
+      run(st, 1, 0, U | I | O);
+      until(st, () => d.move === "burst", 0, 0, 30);
+    }
+    // 中段と下段がほとんど同時に来ると、毎フレーム正しく防ごうとしてもガードできない。影がいなければ防げる
+    const perfect = (withEcho, script) => {
+      const { st, f, d } = withEcho ? cast(130) : make(130, [0, 0]);
+      run(st, 16);
+      for (let i = 0; i < 110; i++) {
+        const k = script(i, f);
+        const away = d.x >= f.x ? R : L;
+        const g = [away, away | D].find((x) => {
+          const c = structuredClone(st);
+          SF.game.step(c, [k, x]);
+          return c.fighters[1].combo === 0;
+        });
+        if (g === undefined) return false;
+        SF.game.step(st, [k, g]);
+      }
+      return true;
+    };
+    const jumpIn = (i, f) => (i === 0 ? J | R : i === 22 ? O : f.onGround && i > 5 && !f.move ? (i % 2 ? D | U : D) : 0);
+    assert.ok(perfect(false, jumpIn), "影がいないのに防げない");
+    assert.ok(!perfect(true, jumpIn), "影の中段と本人の下段を防がれた");
+  }
   // 1つのキーに割り当てた操作：同時押しと同じものが出る
   {
     const once = (btn, gauge = [3, 3], air = false) => {
@@ -3740,9 +3839,10 @@ require("../src/core/autobattle.js");
       if (!r.f.move) run(r.st, 1, btn);
       return r;
     };
-    for (const [btn, move] of [[B.SUPER1, "super1"], [B.SUPER3, "super3"], [B.SPECIAL_LIGHT, "shotLight"], [B.SPECIAL_MEDIUM, "shotMedium"], [B.SPECIAL_HEAVY, "shotHeavy"], [B.SPECIAL_MEDIUM | R, "rushMedium"], [B.SPECIAL_HEAVY | D, "riseHeavy"]]) {
+    for (const [btn, move] of [[B.SUPER1, "super1"], [B.SPECIAL_LIGHT, "shotLight"], [B.SPECIAL_MEDIUM, "shotMedium"], [B.SPECIAL_HEAVY, "shotHeavy"], [B.SPECIAL_MEDIUM | R, "rushMedium"], [B.SPECIAL_HEAVY | D, "riseHeavy"]]) {
       assert.strictEqual(once(btn).f.move, move);
     }
+    assert.ok(once(B.SUPER3).f.echo);
     assert.strictEqual(once(B.SPECIAL_HEAVY, [3, 3], true).f.move, "airShotHeavy");
     const t = once(B.THROW);
     until(t.st, () => t.d.pose === POSE.THROWN);

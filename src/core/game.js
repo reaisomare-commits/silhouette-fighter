@@ -167,6 +167,9 @@
       head: null, // 外れている頭（ムクロ）。付いているときは null。{ state, x, y, vx, vy, timer, travel, dir, hit, stopX, queued }
       dive: null, // 影潜りの最中（カゲ）。{ t: 潜ってからのフレーム, release: null・"attack"（朧月で出る）・"exit"（攻撃せずに出る） }
       dizzy: false, // 立ち眩み中か（カゲの影縛りを受けた。描画用）
+      guardKind: null, // 最後に防いだ下段・中段（"low"・"high"）と、防いでからのフレーム
+      guardAge: 99,
+      echo: null, // 影重ね（ソウマの3ゲージ技）。付いていないときは null
       clone: null, // 分身（カゲのゲージ技）。いないときは null
       swapCool: 0, // 分身と入れ替えたあと、次に入れ替えられるまでの残りフレーム
     };
@@ -319,7 +322,8 @@
   function addAttackGauge(att, amount, name) {
     const m = CHARACTERS[att.charId].moves[name];
     if (name === "super" || (m && m.kind === "super")) return;
-    addGauge(att, att.cancelCombo ? (amount * BATTLE.gauge4.cancelledRate) / 100 : amount);
+    const rate = Math.min(att.cancelCombo ? BATTLE.gauge4.cancelledRate : 100, att.echo ? BATTLE.echo.gaugeRate : 100);
+    addGauge(att, (amount * rate) / 100);
   }
   // 体力が減ったときのゲージ。maxHealth はその体力の持ち主の最大体力（体力の割合で溜まるので、体力の少ないキャラも同じだけ溜まる）
   function gaugeForDamage(state, att, def, dmg, name) {
@@ -341,12 +345,59 @@
     f.crouching = false;
     f.vx = 0;
     f.superRate = 0;
-    startMove(state, f, name, chain);
+    if (m.echo) startEcho(state, f, name);
+    else startMove(state, f, name, chain);
     state.superFreeze = m.freeze;
     state.superOwner = state.fighters.indexOf(f);
     state.effects.push({ kind: "superName", owner: state.superOwner, text: m.name, life: m.freeze + 30 });
     return true;
   }
+  // ---- 影重ね（ソウマの3ゲージ技）：少し遅れて同じ動きをする影 ----
+  //   f.echo = { timer: 残りフレーム, trail: これから影がなぞる自分の姿, now: 今の影（まだなければ null）, seq: 技の番号, hit: 影がもう当てた技 }
+  function startEcho(state, f, name) {
+    const opp = state.fighters[1 - state.fighters.indexOf(f)];
+    record(state, f, name, "uses");
+    f.move = null;
+    f.action = null;
+    f.pose = POSE.STAND;
+    f.chainLights = 0;
+    // 続けて出したときは、時間だけ元に戻す
+    f.echo = { timer: BATTLE.echo.frames, trail: f.echo ? f.echo.trail : [], now: f.echo ? f.echo.now : null, seq: f.echo ? f.echo.seq : 0, hit: f.echo ? f.echo.hit : "", lastMove: null, lastFrame: 0 };
+    if (opp.pose === POSE.LAUNCH && opp.combo > 0) {
+      opp.juggle = Math.max(1, opp.juggle);
+      opp.juggleTime = Math.max(opp.juggleTime, BATTLE.tumble.cancelTime);
+    }
+  }
+  function updateEcho(state, f) {
+    const e = f.echo;
+    if (!e) return;
+    e.timer -= 1;
+    if (e.timer <= 0) {
+      if (e.now) state.effects.push({ kind: "smoke", x: e.now.x / S, y: e.now.y / S - fighterHeight(e.now) / 2, owner: state.fighters.indexOf(f), life: 20 });
+      f.echo = null;
+      return;
+    }
+    if (f.move && (f.move !== e.lastMove || f.moveFrame < e.lastFrame)) e.seq += 1;
+    e.lastMove = f.move;
+    e.lastFrame = f.moveFrame;
+    e.trail.push({ ...f, echo: null, clone: null, grab: null, glide: null, echoKey: `${e.seq}:${f.hitIndex}`, cloneOf: state.fighters.indexOf(f) });
+    if (e.trail.length <= BATTLE.echo.delay) return;
+    const c = (e.now = e.trail.shift());
+    // 本人がやられている・防いでいる間は、影は攻撃しない。1つの技は1回だけ当たる
+    const stopped = HURT_POSES.has(f.pose) || f.pose === POSE.BLOCK || f.pose === POSE.THROWN || f.pose === POSE.TECH;
+    c.moveHit = stopped || e.hit === c.echoKey;
+    const m = moveData(c);
+    if (!stopped && m && m.projectile && c.moveFrame === m.startup && !state.projectiles.some((p) => p.clone && p.owner === c.cloneOf)) spawnProjectile(state, c, m);
+  }
+  const isEcho = (f) => f.cloneOf !== undefined && fourButtons(f);
+  // 影の当たる範囲。浮いている相手を追撃できるように、上へ少し広い
+  function echoBox(c, def) {
+    const box = hitbox(c);
+    return box && def.pose === POSE.LAUNCH ? { ...box, top: box.top - BATTLE.echo.lift } : box;
+  }
+  // 相手がバーストを出せないか：ゲージ技を出している間と、影が付いている間
+  const locksBurst = (f) => SUPERS4.includes(f.move) || !!f.echo;
+
   // 今の技からゲージ技へつなげられるか：当たった（ガードされた）通常技・必殺技から。3ゲージ技は1ゲージ技からも。
   // 相手がもう攻撃の当たらない状態（ダウンなど）なら、つなげない
   function superCancelable(f, opp) {
@@ -451,7 +502,7 @@
       const opp = state.fighters[1 - i];
       for (const p of state.projectiles) if (p.owner === 1 - i) p.dead = true;
       const body = hurtbox(opp);
-      if (SUPERS4.includes(opp.move)) return;
+      if (locksBurst(opp)) return;
       const box = boxAt(f, m.area);
       if (!body || !overlap(box, body)) return;
       const dir = Math.sign(opp.x - f.x) || f.facing;
@@ -928,7 +979,7 @@
     if (f.gaugeAct) {
       const act = f.gaugeAct;
       if (act !== "cancel" || !f.grab) f.gaugeAct = null; // 掴んでいる間に押したキャンセルは、投げきった瞬間に出す
-      f.burstLocked = SUPERS4.includes(state.fighters[1 - state.fighters.indexOf(f)].move);
+      f.burstLocked = locksBurst(state.fighters[1 - state.fighters.indexOf(f)]);
       if (act === "cancel" ? canCancel(f) : canBurst(f)) {
         if (act === "cancel") startCancel(state, f);
         else startBurst(state, f);
@@ -939,6 +990,7 @@
     if (f.move && f.moveHit) f.cancelCool = 0;
     else if (f.cancelCool > 0) f.cancelCool -= 1;
     if (f.pose === POSE.LAUNCH && f.juggleTime > 0) f.juggleTime -= 1;
+    if (f.guardAge < 99) f.guardAge += 1;
     if (f.buffTimer > 0) f.buffTimer -= 1;
     if (f.swapCool > 0) f.swapCool -= 1;
     // 分身（カゲ）がいる間の I＋O は入れ替え。ガード中・攻撃を受けている間・投げている間はできない（入力は捨てる）
@@ -2158,7 +2210,9 @@
   // 分身の技：ダメージだけ影の damageRate %
   function cloneMove(charId, name) {
     const m = CHARACTERS[charId].moves[name];
-    return { ...m, damage: Math.floor((m.damage * CHARACTERS[charId].clone.damageRate) / 100) };
+    const rate = (CHARACTERS[charId].clone || BATTLE.echo).damageRate;
+    const cut = (n) => Math.floor((n * rate) / 100);
+    return { ...m, damage: cut(m.damage), ...(m.hits ? { hits: m.hits.map((h) => ({ ...h, damage: cut(h.damage) })) } : {}) };
   }
 
   // 分身の飛び道具を撃った者（分身が消えていても当たるように、飛び道具から作る）
@@ -2280,6 +2334,8 @@
   }
 
   // 守る側がこの技をガードできるか
+  // しゃがみでしか防げない（"low"）か、立ちでしか防げない（"high"）か。どちらでもなければ null
+  const guardHeight = (m) => (m.guard === "low" ? "low" : m.guard === "high" || m.guard === "air" ? "high" : null);
   function canBlock(def, m, att = null, proj = null) {
     // 暗転する前からガードを押していないとガードできないゲージ技
     if (!proj && att && m.guardBeforeFreeze && att.move === "super" && !att.superGuardable) return false;
@@ -2292,6 +2348,8 @@
     // 自分で動ける地上の状態か、すでにガード中でないとガードできない
     const ready = def.onGround && ((isFree(def) && def.landingTimer === 0) || def.pose === POSE.BLOCK);
     if (!ready || !def.holdBack) return false;
+    // 影重ね：本人と影の下段と中段がほとんど同時に来たら、しゃがみと立ちを替えるのが間に合わない
+    if (def.guardAge < BATTLE.echo.mixup && guardHeight(m) && guardHeight(m) !== def.guardKind && att && (att.echo || isEcho(att))) return false;
     if (m.guard === "low") return def.holdDown; // 下段はしゃがみガードだけ
     if (m.guard === "air" || m.guard === "high") return !def.holdDown; // 空中攻撃と中段技は立ちガードだけ
     return true;
@@ -2392,6 +2450,9 @@
     if (multi) proj.cooldown = multi.interval;
     // 何回も当たる飛び道具は、最後の1発より前はダウンさせず、押す距離も小さい
     const midMulti = multi && proj.hitsLeft > 0;
+    // 影重ねの影の攻撃か：止まる時間を短くし、相手の硬直は本人が作った分より短くしない
+    const echo = isEcho(att);
+    const oldStun = def.pose === POSE.HIT || def.pose === POSE.BLOCK ? def.stun : 0;
     // 何回も当たるゲージ技（ソウマ）の、最後より前の1発か
     const midSuper = !!m.hits && att.hitIndex < m.hits.length - 1;
     const power = m.hits ? m.hits[att.hitIndex].damage : m.damage;
@@ -2430,9 +2491,13 @@
     if (blocked) {
       def.pose = POSE.BLOCK;
       def.crouching = def.onGround && def.holdDown;
+      if (def.onGround && guardHeight(m)) {
+        def.guardKind = guardHeight(m);
+        def.guardAge = 0;
+      }
       // 最大までためた技は、ガードされたときの硬直差が変わる
       const blockAdv = !proj && fullCharge(att) && m.charge.full.blockAdv !== undefined ? m.charge.full.blockAdv : m.blockAdv;
-      def.stun = Math.max(1, base + blockAdv);
+      def.stun = Math.max(1, base + blockAdv, echo ? oldStun : 0);
       def.vx = 0;
       if (!def.onGround) {
         // 空中ガード：少し浮き直して後ろへ離れる
@@ -2451,14 +2516,14 @@
         def.health -= chip;
         record(state, att, moveName, "damage", chip);
       }
-      state.hitstop = Math.max(state.hitstop, midSuper ? 4 : hitstopOf(att.charId, moveName, true));
+      state.hitstop = Math.max(state.hitstop, midSuper ? 4 : echo ? BATTLE.echo.hitstop : hitstopOf(att.charId, moveName, true));
       state.effects.push({ kind: "block", x: fx, y: fy, life: 12, gauge: gg });
     } else {
       const ch = counter && m.counter ? m.counter : null;
       const damage = ch ? Math.floor((m.damage * BATTLE.counterRate) / 100) : power;
       record(state, att, moveName, "damage", dealDamage(state, att, def, damage, backstepPunishable(def), moveName));
       const juggled = def.pose === POSE.LAUNCH; // 浮かされていたところに当たった（次の着地でダウン）
-      const juggleLeft = juggled ? def.juggle - 1 : 0; // このあとまだ何発当たるか
+      const juggleLeft = juggled ? def.juggle - (echo ? 0 : 1) : 0; // このあとまだ何発当たるか
       def.juggle = 0;
       def.glide = null;
       def.inertia = 0;
@@ -2473,7 +2538,7 @@
       def.dizzy = false;
       def.landingTimer = 0;
       def.buffer = null; // 当たる前の入力は捨てる（のけぞり中に押したものは出る）
-      state.hitstop = Math.max(state.hitstop, midSuper ? 5 : m.hits ? 22 : hitstopOf(att.charId, moveName, false) + (ch ? BATTLE.hitstop4.counter : 0));
+      state.hitstop = Math.max(state.hitstop, echo ? BATTLE.echo.hitstop : midSuper ? 5 : m.hits ? 22 : hitstopOf(att.charId, moveName, false) + (ch ? BATTLE.hitstop4.counter : 0));
       state.effects.push({ kind: "hit", x: fx, y: fy, life: 14, counter: !!ch });
       if (ch) state.effects.push({ kind: "text", text: "カウンター！", x: def.x / S, y: def.y / S - 190, life: 45, counter: true });
       if (midSuper && !def.onGround && def.health > 0) {
@@ -2565,10 +2630,10 @@
         def.vx = 0;
       } else {
         def.pose = POSE.HIT;
-        def.stun = Math.max(1, base + hitAdv + ((ch && ch.adv) || 0));
+        def.stun = Math.max(1, base + hitAdv + ((ch && ch.adv) || 0), echo ? oldStun : 0);
         def.vx = 0;
       }
-      if (startGlide(att, def, m, dir)) return;
+      if (!echo && startGlide(att, def, m, dir)) return;
     }
 
     // 押し返し。ガードされたときは両方が下がり、攻めた側の方が多く下がる（守った側 BLOCK_PUSH_DEF %、残りが攻めた側）。
@@ -2682,6 +2747,11 @@
       const cbox = c && hitbox(c);
       const cbody = cbox && touching(cbox, def);
       if (cbody && !(!c.onGround && airInvincible(def))) hits.push({ att: c, def, m: cloneMove(c.charId, c.move), box: cbox, body: cbody, p: null, rank: hitRank(c.move), name: c.move });
+      // 影重ねの影の攻撃
+      const e = att.echo && att.echo.now;
+      const ebox = e && echoBox(e, def);
+      const ebody = ebox && touching(ebox, def);
+      if (ebody) hits.push({ att: e, def, m: cloneMove(e.charId, e.move), box: ebox, body: ebody, p: null, rank: hitRank(e.move), name: e.move });
     }
     for (const p of state.projectiles) {
       const att = p.clone ? cloneShooter(state, p) : state.fighters[p.owner];
@@ -2705,6 +2775,7 @@
     for (const h of win) h.counter = counterable(h.def);
     for (const h of win) {
       applyHit(state, h.att, h.def, h.m, h.box, h.body, h.p, h.name, h.counter);
+      if (!h.p && isEcho(h.att)) state.fighters[h.att.cloneOf].echo.hit = h.att.echoKey;
       if (h.p && h.p.hitsLeft <= 0) h.p.dead = true;
     }
     checkCloneHurt(state);
@@ -3047,7 +3118,7 @@
     for (const e of state.effects) e.life -= 1;
     state.effects = state.effects.filter((e) => e.life > 0);
 
-    state.fighters.forEach((f, i) => (f.burstLocked = SUPERS4.includes(state.fighters[1 - i].move)));
+    state.fighters.forEach((f, i) => (f.burstLocked = locksBurst(state.fighters[1 - i])));
 
     // 当たった瞬間は両者とも一瞬止まる（硬直差は変わらない）
     if (state.hitstop > 0) {
@@ -3132,7 +3203,10 @@
     if (fighting) {
       updateClone(state, a, b);
       updateClone(state, b, a);
+      updateEcho(state, a);
+      updateEcho(state, b);
     } else {
+      a.echo = b.echo = null;
       // 決着したら分身は消える（止まったまま残らない）
       for (const f of state.fighters) if (f.clone) vanishClone(state, f);
     }

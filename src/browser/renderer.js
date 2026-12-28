@@ -254,7 +254,7 @@
         // 最後の1発の前は、両の掌を引いてためる
         const charge = next && k + 1 === hits.length - 1 ? Math.max(0, 1 - (next.at - f.moveFrame) / 9) : 0;
         const out = k < 0 ? 0 : last ? (atk.rec ? atk.ext : 1) : Math.max(0, 1 - Math.max(0, since - 4) / 5);
-        palm = { k, since, last, charge, out, big: o.move === "super3" };
+        palm = { k, since, last, charge, out, big: false };
       }
       const bursting = o.move === "burst";
       const dash = o.move === "airRushLight"; // 空渡り：真横へすり抜ける
@@ -2186,9 +2186,10 @@
 
     // 当たり判定を見えるようにする（Hキー）。青＝やられる範囲、赤＝当たる範囲、緑＝投げの掴める範囲、黄色の点線＝影縫い範囲
     function drawBoxes(state) {
-      for (const f of [...state.fighters, ...state.fighters.map((x) => x.clone).filter(Boolean)]) {
+      for (const f of [...state.fighters, ...state.fighters.map((x) => x.clone).filter(Boolean), ...state.fighters.map((x) => x.echo && x.echo.now).filter(Boolean)]) {
+        const shadow = f.echoKey !== undefined; // 影重ねの影には、やられる範囲がない
         for (const body of [SF.game.hurtbox(f), SF.game.limbHurtbox(f)]) {
-          if (!body) continue;
+          if (!body || shadow) continue;
           ctx.fillStyle = "rgba(60, 140, 255, 0.25)";
           ctx.strokeStyle = "rgba(60, 140, 255, 0.9)";
           ctx.lineWidth = 1;
@@ -2455,7 +2456,13 @@
         ctx.strokeStyle = "rgba(243, 234, 216, 0.5)";
         ctx.strokeRect(cx, y, cell, h);
       }
-      const note = guard ? "ゲージガード" : SF.game.canBurst(f) ? `バースト ${keyOf(BUTTON.LIGHT)}＋${keyOf(BUTTON.MEDIUM)}＋${keyOf(BUTTON.HEAVY)}` : max ? `3ゲージ技 ${keyOf(BUTTON.SPECIAL)}＋${keyOf(BUTTON.MEDIUM)}＋${keyOf(BUTTON.HEAVY)}` : null;
+      if (f.echo) {
+        // 影重ねの残り時間：白い線
+        const tw = Math.round((bw * f.echo.timer) / SF.characters.BATTLE.echo.frames);
+        ctx.fillStyle = PAPER;
+        ctx.fillRect(left ? bx : bx + bw - tw, y + h + 3, tw, 3);
+      }
+      const note = f.echo ? `影重ね のこり${Math.ceil(f.echo.timer / C.FPS)}秒` : guard ? "ゲージガード" : SF.game.canBurst(f) ? `バースト ${keyOf(BUTTON.LIGHT)}＋${keyOf(BUTTON.MEDIUM)}＋${keyOf(BUTTON.HEAVY)}` : max ? `3ゲージ技 ${keyOf(BUTTON.SPECIAL)}＋${keyOf(BUTTON.MEDIUM)}＋${keyOf(BUTTON.HEAVY)}` : null;
       if (note) outlined(note, left ? x : x + w, y - 12, 15, guard ? "#bfeaff" : "#ffcf6b", left ? "left" : "right", false);
     }
 
@@ -2637,7 +2644,7 @@
         inkPanel(x, y, 250, 76, 0.7);
         text(t.name, x + 12, y + 16, 16, PAPER, "left", "bold", true);
         const rows = [
-          `発生 ${t.buff ? "−" : t.startup + "F"}　持続 ${t.buff || t.projectile ? "−" : t.active + "F"}　硬直 ${t.recovery === null ? "着地まで" : t.recovery + "F"}`,
+          t.echo ? "少し遅れて同じ動きをする影が付く" : `発生 ${t.buff ? "−" : t.startup + "F"}　持続 ${t.buff || t.projectile ? "−" : t.active + "F"}　硬直 ${t.recovery === null ? "着地まで" : t.recovery + "F"}`,
           t.kind === "throw" ? `投げ　${t.noTech ? "投げ抜けできない" : "投げ抜けできる"}` : `当てて ${adv(t.hitAdv)}　ガードされて ${adv(t.blockAdv)}`,
         ];
         rows.forEach((r, k) => text(r, x + 12, y + 40 + k * 20, 12, "rgba(243,234,216,0.85)", "left", "normal"));
@@ -3077,13 +3084,13 @@
         title: "ゲージ",
         rows: [
           ["{MEDIUM}＋{HEAVY}", "キャンセル（0.5本）：いつでも動きを止める。停止中に押した方向へ勢いがつく"],
-          ["{SPECIAL}＋{LIGHT}＋{MEDIUM}", "1ゲージ技：出だしが無敵。連続技の締めや切り返しに。必殺技からも出せる"],
-          ["{SPECIAL}＋{MEDIUM}＋{HEAVY}", "3ゲージ技：遠くまで踏み込む大技。出だしが無敵"],
+          ["{SPECIAL}＋{LIGHT}＋{MEDIUM}", "1ゲージ技：打ち終わるまで無敵。連続技の締めや切り返しに。必殺技からも出せる"],
+          ["{SPECIAL}＋{MEDIUM}＋{HEAVY}", "3ゲージ技：6秒間、少し遅れて同じ動きをする影が付く"],
           ["{LIGHT}＋{MEDIUM}＋{HEAVY}", "バースト（2本）：やられ中・投げられ中・ダウン中に吹き飛ばす。ガードできる"],
           ["{SPECIAL}＋ガード", "ゲージガード：押している間ゲージが減る。相手と大きく離れ、削られない"],
           ["ゲージの溜まり方", "攻撃を当てる・受ける・防ぐ・前に出ると溜まる。最大3本。下がり続けると減る"],
         ],
-        tip: "ゲージ技を受けている間は、バーストを出せません。同時押しは「キーの変更」で1つのキーにできます。",
+        tip: "1ゲージ技を受けている間と、相手に影が付いている間は、バーストを出せません。",
       },
       // 4ボタンのキャラは技が多いので、通常技と必殺技の2ページ
       ...CHAR_IDS.flatMap((id) =>
@@ -3153,7 +3160,7 @@
     const MOVE_ROLE = {
       soma: {
         standLight: "近くの最速", standMedium: "牽制と連続技", standHeavy: "長い一発", crouchLight: "最速の下段", crouchMedium: "長い下段", crouchHeavy: "ダウンさせる下段",
-        airLight: "速い。中・強にも", airMedium: "上の相手を落とす", airHeavy: "飛び込み", throw: "ガードを崩す", super1: "無敵。締めと切り返し", super3: "無敵。一発逆転",
+        airLight: "速い。中・強にも", airMedium: "上の相手を落とす", airHeavy: "飛び込み", throw: "ガードを崩す", super1: "無敵。締めと切り返し", super3: "遅れて動く影が付く",
         shotLight: "遅い球について行く", shotMedium: "ふつうの速さ", shotHeavy: "速い球で刺す",
         rushLight: "防がれても有利", rushMedium: "当てて端へ運ぶ", rushHeavy: "当てて入れ替わる",
         riseLight: "無敵。最速", riseMedium: "無敵。遠めの跳び", riseHeavy: "無敵。空中コンボへ",
@@ -3217,8 +3224,8 @@
         const chain = isSuper ? `${m.cost}本` : m.airChain ? "○" : key === "airMedium" ? "必殺" : key.startsWith("air") || isThrow ? "−" : m.noCancel ? "×" : "○";
         const vals = [
           m.name,
-          `${m.startup}F`,
-          m.airTotal ? `計${m.airTotal}F` : m.recovery === null ? (m.landingLag ? `着地${m.landingLag}F` : "着地") : `${m.recovery}F`,
+          m.echo ? "−" : `${m.startup}F`,
+          m.echo ? "−" : m.airTotal ? `計${m.airTotal}F` : m.recovery === null ? (m.landingLag ? `着地${m.landingLag}F` : "着地") : `${m.recovery}F`,
           isThrow ? "−" : adv(m.hitAdv),
           isThrow ? "−" : adv(m.blockAdv),
           m.damage ? String(m.damage) : "−",
@@ -3276,13 +3283,13 @@
         const name = m.name + (key === "super" ? "（ゲージ技）" : "");
         const vals = [
           name,
-          (m.buff || m.clone) ? "−" : `${m.startup}F`,
-          (m.buff || m.clone) || m.projectile ? "−" : `${m.active}F`,
+          (m.buff || m.clone || m.echo) ? "−" : `${m.startup}F`,
+          (m.buff || m.clone || m.echo) || m.projectile ? "−" : `${m.active}F`,
           m.recovery === null ? "着地まで" : `${m.recovery}F`,
-          isThrow || (m.buff || m.clone) ? "−" : adv(m.hitAdv),
-          isThrow || (m.buff || m.clone) ? "−" : adv(m.blockAdv),
+          isThrow || (m.buff || m.clone || m.echo) ? "−" : adv(m.hitAdv),
+          isThrow || (m.buff || m.clone || m.echo) ? "−" : adv(m.blockAdv),
           m.damage ? String(m.damage) : "−",
-          isThrow ? (m.noTech ? "投げ抜け不可" : "投げ抜け") : (m.buff || m.clone) ? "−" : GUARD_LABEL[m.guard] || "",
+          isThrow ? (m.noTech ? "投げ抜け不可" : "投げ抜け") : (m.buff || m.clone || m.echo) ? "−" : GUARD_LABEL[m.guard] || "",
         ];
         vals.forEach((v, k) => {
           const col = cols[k + 1];
@@ -3395,6 +3402,18 @@
           ctx.fillRect(0, 0, C.STAGE_WIDTH, C.STAGE_HEIGHT);
         }
         const order = state.superFreeze > 0 && state.superOwner >= 0 ? [1 - state.superOwner, state.superOwner] : [0, 1];
+        // 影重ね（ソウマ）の影：本人より先に、透けて描く。立ち止まっているときも見えるように、少し後ろへずらす（当たる場所は変わらない）
+        order.forEach((i) => {
+          const e = state.fighters[i].echo;
+          const c = e && e.now;
+          if (!c) return;
+          const back = 14 * Math.max(0, c.move ? 1 - c.moveFrame / 4 : 1);
+          ctx.save();
+          ctx.translate(-c.facing * back, 0);
+          ctx.globalAlpha = e.timer < 60 && e.timer % 8 < 4 ? 0.2 : 0.5; // 消える前は点滅
+          drawFighter(c, i, state);
+          ctx.restore();
+        });
         // 分身（カゲ）は本人より先に、少し透けて描く
         order.forEach((i) => {
           const c = state.fighters[i].clone;
