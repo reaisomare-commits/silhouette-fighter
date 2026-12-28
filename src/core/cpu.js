@@ -364,6 +364,8 @@
       if (m.lunge) grabReach += (m.lunge.to - m.lunge.from + 1) * m.lunge.speed;
       return dist <= grabReach ? { key: "m" + o.moveId, kind: "m", id: o.moveId, guard: "grab", lunge: !!m.lunge } : null;
     }
+    // バーストは防げる。相手がやられ終わる前に出るので、連続技を途中で止めて備えていたときだけ間に合う
+    if (m && m.kind === "burst" && o.moveFrame < m.startup + m.active && dist <= m.area.x2 + CHARACTERS[me.charId].width / 2) return { key: "m" + o.moveId, kind: "m", id: o.moveId, guard: "mid" };
     if (!m || m.kind === "throw" || !m.hitbox) return null;
     // 当たる時間が終わった技はもう怖くない
     if (o.moveFrame >= m.startup + m.active) return null;

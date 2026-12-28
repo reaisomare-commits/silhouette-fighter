@@ -3487,6 +3487,56 @@ require("../src/core/autobattle.js");
     }
   }
   {
+    // ガードできる（立ち・しゃがみ）。防いだ側が先に動けて、反撃が当たる
+    for (const hold of [L, L | D]) {
+      const { st, f, d } = make(60, [0, 2]);
+      run(st, 1, U);
+      // 弱を当てたところで手を止めて待てば、すぐ出されたバーストにもガードが間に合う
+      until(st, () => f.moveHit);
+      run(st, 1, 0, U | I | O);
+      until(st, () => f.pose === POSE.BLOCK, hold);
+      until(st, () => f.pose !== POSE.BLOCK, hold);
+      assert.strictEqual(f.health, 1000);
+      const left = moves.burst.startup + moves.burst.active + moves.burst.recovery - 1 - d.moveFrame;
+      assert.ok(d.move === "burst" && left >= 12, `防いでも有利にならない ${left}`);
+      const hp = d.health;
+      run(st, 1, I);
+      run(st, 14);
+      assert.ok(d.health < hp, "反撃が当たらない");
+    }
+    // ゲージ技を受けている間は出せない（ゲージも減らない）。ゲージ技が終われば、ダウン中に出せる
+    for (const [press, bars] of [[P | U | I, 1], [P | I | O, 3]]) {
+      const { st, f, d } = make(70, [bars, 2]);
+      run(st, 1, press);
+      until(st, () => d.combo > 0);
+      let k = 0;
+      until(st, () => !f.move, 0, 0, 300);
+      const again = make(70, [bars, 2]);
+      run(again.st, 1, press);
+      until(again.st, () => again.d.combo > 0);
+      while (again.f.move) {
+        SF.game.step(again.st, [0, k++ % 2 ? U | I | O : 0]);
+        assert.ok(again.d.move !== "burst" && again.d.gauge >= 2 * BAR, "ゲージ技の途中でバーストが出た");
+      }
+      assert.strictEqual(1000 - again.d.health, 1000 - d.health, "ゲージ技が最後まで当たらない");
+      assert.strictEqual(again.d.pose, POSE.DOWN);
+      run(again.st, 2);
+      run(again.st, 2, 0, U | I | O);
+      assert.strictEqual(again.d.move, "burst");
+    }
+    // バーストのあとに出したゲージ技は、吹き飛ばされずに続く
+    const { st, f, d } = make(100, [1, 2]);
+    run(st, 1, D | O);
+    until(st, () => d.pose === POSE.DOWN);
+    f.move = null;
+    f.pose = POSE.STAND;
+    until(st, () => st.hitstop === 0);
+    run(st, 1, 0, U | I | O);
+    run(st, 1, P | U | I);
+    until(st, () => d.moveFrame > moves.burst.startup + 2);
+    assert.strictEqual(f.move, "super1", "ゲージ技が吹き飛ばされた");
+  }
+  {
     // 立っているとき・ガード中・掴まれているとき・ゲージが足りないときは出ない
     const a = make(400);
     run(a.st, 1, U | I | O);

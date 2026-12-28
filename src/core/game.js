@@ -112,6 +112,7 @@
       juggle: 0, // カウンターで浮かされて、落ちるまでにあと何発当たるか
       glide: null, // 運ばれている・位置が入れ替わっている途中 { t, from, to }
       holdSpecial: false, // このフレームで必殺技ボタンを押しているか（ゲージガードの判定に使う）
+      burstLocked: false, // 相手がゲージ技を出しているので、バーストを出せないか
       gaugeAct: null, // 押したキャンセル・バースト（"cancel"・"burst"）。止まっている間に押したら、動き出したときに出る
       cancelling: null, // キャンセルで止まっている間に押した方向 { x: 1＝右・-1＝左, y: 1＝下・-1＝上 }
       cancelCombo: false, // 今の連続技でキャンセルを使ったか（ゲージが溜まりにくくなる）
@@ -402,9 +403,9 @@
     f.vy = y > 0 ? c.airDown * S : y < 0 ? -c.airUp * S : -3 * S;
   }
 
-  // バースト：やられている間とダウン中に出せる（掴まれている間・体力0は出せない）
+  // バースト：やられている間とダウン中に出せる（掴まれている間・相手がゲージ技を出している間・体力0は出せない）
   function canBurst(f) {
-    return fourButtons(f) && f.health > 0 && HURT_POSES.has(f.pose) && hasBars(f, CHARACTERS[f.charId].moves.burst.cost);
+    return !f.burstLocked && fourButtons(f) && f.health > 0 && HURT_POSES.has(f.pose) && hasBars(f, CHARACTERS[f.charId].moves.burst.cost);
   }
   function startBurst(state, f) {
     f.gauge -= CHARACTERS[f.charId].moves.burst.cost * GAUGE_FULL;
@@ -413,9 +414,15 @@
     f.glide = null;
     f.crouching = false;
     startMove(state, f, "burst");
-    state.effects.push({ kind: "burst", x: f.x / S, y: f.y / S - 80, life: 34, max: 34 });
+    // 気をためる輪（ガードする側への合図）。破裂の光は当たる時間の始めに出す
+    state.effects.push({ kind: "cancel", owner: state.fighters.indexOf(f), x: f.x / S, y: f.y / S - 80, life: 20, max: 20 });
   }
-  // バーストに当たった相手を吹き飛ばす（ダメージなし・ガードできない）。相手の飛び道具も消す
+  // バーストの無敵中か（当たる時間が終わるまで。そのあとの隙には攻撃が当たる）
+  function burstInvincible(f) {
+    return f.move === "burst" && f.moveFrame <= moveData(f).invincible;
+  }
+  // バーストに当たった相手を吹き飛ばす（ダメージなし）。相手の飛び道具も消す。
+  // ガードされたら押し返すだけ。ゲージ技を出している相手には効かない
   function checkBurst(state) {
     state.fighters.forEach((f, i) => {
       if (f.move !== "burst" || f.moveHit || !isActive(f)) return;
@@ -423,9 +430,22 @@
       const opp = state.fighters[1 - i];
       for (const p of state.projectiles) if (p.owner === 1 - i) p.dead = true;
       const body = hurtbox(opp);
-      if (!body || !overlap(boxAt(f, m.area), body)) return;
+      if (SUPERS4.includes(opp.move)) return;
+      const box = boxAt(f, m.area);
+      if (!body || !overlap(box, body)) return;
       const dir = Math.sign(opp.x - f.x) || f.facing;
       f.moveHit = true;
+      if (canBlock(opp, m, f)) {
+        record(state, f, "burst", "blocks");
+        opp.pose = POSE.BLOCK;
+        opp.crouching = opp.onGround && opp.holdDown;
+        opp.stun = m.blockStun;
+        opp.vx = opp.onGround ? 0 : dir * 2 * S;
+        opp.pushVx = opp.onGround ? (dir * m.push * S) / 5 : 0;
+        state.hitstop = Math.max(state.hitstop, BATTLE.hitstop4.blockSpecial);
+        state.effects.push({ kind: "block", x: (f.x + opp.x) / 2 / S, y: opp.y / S - 90, life: 12 });
+        return;
+      }
       record(state, f, "burst", "hits");
       for (const k of ["stun", "juggle", "landingTimer", "pushVx", "inertia"]) opp[k] = 0;
       opp.move = null;
@@ -836,6 +856,7 @@
     if (f.gaugeAct) {
       const act = f.gaugeAct;
       f.gaugeAct = null;
+      f.burstLocked = SUPERS4.includes(state.fighters[1 - state.fighters.indexOf(f)].move);
       if (act === "cancel" ? canCancel(f) : canBurst(f)) {
         if (act === "cancel") startCancel(state, f);
         else startBurst(state, f);
@@ -878,6 +899,7 @@
       f.vx = 0;
       f.vy = 0;
       f.moveFrame += 1;
+      if (f.moveFrame === moveData(f).startup) state.effects.push({ kind: "burst", x: f.x / S, y: f.y / S - 80, life: 34, max: 34 });
       if (f.moveFrame > moveTotal(moveData(f))) {
         f.move = null;
         f.pose = f.onGround ? POSE.STAND : POSE.JUMP;
@@ -1371,7 +1393,7 @@
   function hurtbox(f) {
     if (f.pose === POSE.DOWN || f.pose === POSE.AIR_HIT || f.pose === POSE.THROWN) return null;
     if (f.pose === POSE.LAUNCH && f.juggle <= 0) return null;
-    if (f.move === "burst") return null;
+    if (burstInvincible(f)) return null;
     if (backstepInvincible(f) || stepInvincible(f) || f.action === POSE.WARP || superInvincible(f) || holdingSlam(f) || diveInvincible(f) || emergeInvincible(f)) return null;
     const w = CHARACTERS[f.charId].width;
     const x = f.x / S;
@@ -2864,6 +2886,8 @@
     state.frame += 1;
     for (const e of state.effects) e.life -= 1;
     state.effects = state.effects.filter((e) => e.life > 0);
+
+    state.fighters.forEach((f, i) => (f.burstLocked = SUPERS4.includes(state.fighters[1 - i].move)));
 
     // 当たった瞬間は両者とも一瞬止まる（硬直差は変わらない）
     if (state.hitstop > 0) {

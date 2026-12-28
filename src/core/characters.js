@@ -432,8 +432,10 @@
         super1: { name: "重環掌", kind: "super", cost: 1, freeze: 24, startup: 7, active: 22, recovery: 28, hitAdv: "down", blockAdv: -22, damage: 210, guard: "mid", hitbox: { x1: 0, x2: 96, y1: 40, y2: 150 }, push: 20, lunge: { from: 3, to: 26, speed: 4 }, emergeInvincible: 9, airBlock: false, airHit: "down", hits: [{ at: 7, damage: 50 }, { at: 16, damage: 50 }, { at: 25, damage: 110 }], minRate: 30, blow: { up: 8, forward: 7 } },
         // 3ゲージ：遠くまで踏み込む、一発逆転の大技
         super3: { name: "天環雷轟", kind: "super", cost: 3, freeze: 50, startup: 8, active: 41, recovery: 40, hitAdv: "down", blockAdv: -32, damage: 400, guard: "mid", hitbox: { x1: -10, x2: 118, y1: 0, y2: 190 }, push: 24, lunge: { from: 2, to: 10, speed: 15 }, emergeInvincible: 16, airBlock: false, airHit: "down", hits: [{ at: 8, damage: 40 }, { at: 15, damage: 30 }, { at: 22, damage: 30 }, { at: 29, damage: 30 }, { at: 45, damage: 270 }], minRate: 50, blow: { up: 13, forward: 8 } },
-        // バースト（共通）：のけぞり・ダウンから出す。ダメージはなく、area に入った相手を吹き飛ばす。出している間はずっと無敵
-        burst: { name: "バースト", kind: "burst", cost: 2, startup: 8, active: 6, recovery: 14, damage: 0, hitbox: null, area: { x1: -130, x2: 130, y1: -60, y2: 220 }, blow: { up: 9, forward: 10 } },
+        // バースト（共通）：のけぞり・ダウンから出す。ダメージはなく、area に入った相手を吹き飛ばす。
+        //   無敵は invincible フレーム目まで。ガードされると、相手は blockStun フレームで動けるので反撃される。ゲージ技を受けている間は出せず、ゲージ技を出している相手には効かない。
+        //   発生は、弱攻撃を当てた側が次を出さずに待てばガードが間に合い、中・強攻撃や連続技の続きを出していると当たる長さ
+        burst: { name: "バースト", kind: "burst", cost: 2, startup: 16, active: 6, recovery: 22, invincible: 21, blockStun: 12, push: 24, damage: 0, guard: "mid", hitbox: null, area: { x1: -130, x2: 130, y1: -60, y2: 220 }, blow: { up: 9, forward: 10 } },
       },
     },
   };
