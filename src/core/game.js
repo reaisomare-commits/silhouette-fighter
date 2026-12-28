@@ -171,6 +171,7 @@
       guardKind: null, // 最後に防いだ下段・中段（"low"・"high"）と、防いでからのフレーム
       guardAge: 99,
       echo: null, // 影重ね（ソウマの3ゲージ技）。付いていないときは null
+      kongo: 0, // 金剛（ゴウの3ゲージ技）の残りフレーム
       clone: null, // 分身（カゲのゲージ技）。いないときは null
       swapCool: 0, // 分身と入れ替えたあと、次に入れ替えられるまでの残りフレーム
     };
@@ -322,8 +323,8 @@
   // 攻めた側のゲージ。キャンセルを使った連続技の間は溜まりにくい。ゲージ技では溜まらない
   function addAttackGauge(att, amount, name) {
     const m = CHARACTERS[att.charId].moves[name];
-    if (name === "super" || (m && m.kind === "super")) return;
-    const rate = Math.min(att.cancelCombo ? BATTLE.gauge4.cancelledRate : 100, att.echo ? BATTLE.echo.gaugeRate : 100);
+    if (name === "super" || (m && (m.kind === "super" || m.super))) return;
+    const rate = Math.min(att.cancelCombo ? BATTLE.gauge4.cancelledRate : 100, att.echo ? BATTLE.echo.gaugeRate : 100, att.kongo > 0 ? BATTLE.kongo.gaugeRate : 100);
     addGauge(att, (amount * rate) / 100);
   }
   // 体力が減ったときのゲージ。maxHealth はその体力の持ち主の最大体力（体力の割合で溜まるので、体力の少ないキャラも同じだけ溜まる）
@@ -347,6 +348,7 @@
     f.vx = 0;
     f.superRate = 0;
     if (m.echo) startEcho(state, f, name);
+    else if (m.kongo) startKongo(state, f, name);
     else startMove(state, f, name, chain);
     state.superFreeze = m.freeze;
     state.superOwner = state.fighters.indexOf(f);
@@ -390,6 +392,15 @@
     const m = moveData(c);
     if (!stopped && m && m.projectile && c.moveFrame === m.startup && !state.projectiles.some((p) => p.clone && p.owner === c.cloneOf)) spawnProjectile(state, c, m);
   }
+  // ---- 金剛（ゴウの3ゲージ技）：しばらく投げが強くなる。構えはなく、暗転が終わればすぐ動ける ----
+  function startKongo(state, f, name) {
+    record(state, f, name, "uses");
+    f.move = null;
+    f.action = null;
+    f.pose = POSE.STAND;
+    f.chainLights = 0;
+    f.kongo = BATTLE.kongo.frames;
+  }
   const isEcho = (f) => f.cloneOf !== undefined && fourButtons(f);
   // 影の当たる範囲。浮いている相手を追撃できるように、上へ少し広い
   function echoBox(c, def) {
@@ -397,7 +408,7 @@
     return box && def.pose === POSE.LAUNCH ? { ...box, top: box.top - BATTLE.echo.lift } : box;
   }
   // 相手がバーストを出せないか：ゲージ技を出している間と、影が付いている間
-  const locksBurst = (f) => SUPERS4.includes(f.move) || !!f.echo;
+  const locksBurst = (f) => SUPERS4.includes(f.move) || !!f.echo || f.kongo > 0;
 
   // 今の技からゲージ技へつなげられるか：当たった（ガードされた）通常技・必殺技から。3ゲージ技は1ゲージ技からも。
   // 相手がもう攻撃の当たらない状態（ダウンなど）なら、つなげない
@@ -665,7 +676,8 @@
   // 踏ん張り（ゴウの大張り手）で、攻撃を受け止められる時間か。1回の技で1発だけ
   function armorActive(f) {
     const m = moveData(f);
-    return !!(m && m.armor && !f.armorUsed && f.moveFrame >= m.armor.from && f.moveFrame <= m.armor.to);
+    const a = m && (m.armor || (m.kongoArmor && f.kongo > 0 ? { from: 1, to: m.startup - 2 } : null));
+    return !!(a && !f.armorUsed && f.moveFrame >= a.from && f.moveFrame <= a.to);
   }
 
   // 空中の相手の攻撃が当たらない時間か（ゴウのつかみ上げの出だし）
@@ -1616,7 +1628,8 @@
     if (!isActive(f) || f.moveHit) return null;
     const m = moveData(f);
     if (m.kind !== "throw") return null;
-    return boxAt(f, m.hitbox);
+    // 金剛の間は、掴める距離が伸びる
+    return boxAt(f, f.kongo > 0 ? { ...m.hitbox, x2: m.hitbox.x2 + BATTLE.kongo.reach } : m.hitbox);
   }
 
   // 飛び道具の当たる範囲
@@ -2340,6 +2353,7 @@
   // しゃがみでしか防げない（"low"）か、立ちでしか防げない（"high"）か。どちらでもなければ null
   const guardHeight = (m) => (m.guard === "low" ? "low" : m.guard === "high" || m.guard === "air" ? "high" : null);
   function canBlock(def, m, att = null, proj = null) {
+    if (m.unblockable) return false; // ガードできない技（ゴウの四股踏み・大）
     // 暗転する前からガードを押していないとガードできないゲージ技
     if (!proj && att && m.guardBeforeFreeze && att.move === "super" && !att.superGuardable) return false;
     // 空中ガード（4ボタンのキャラだけ）：攻撃の来る方と反対を押していれば、跳んでいる間も防げる。空中ガードできない技がある
@@ -2803,6 +2817,11 @@
     return f.stun === 0 && f.pose !== POSE.DOWN && f.pose !== POSE.LAUNCH && f.pose !== POSE.THROWN && !f.grab;
   }
 
+  // のけぞっている相手も掴む投げ（ゴウの大地落とし）で掴める状態か：地上でのけぞっているか、投げられる状態
+  function hitstunGrabbable(f) {
+    return throwable(f) || (f.onGround && f.pose === POSE.HIT && !f.grab);
+  }
+
   function checkThrows(state) {
     const grabs = [];
     for (let i = 0; i < 2; i++) {
@@ -2813,7 +2832,7 @@
       const lock = box && att.move === "super" && att.superCatch;
       const body = lock ? launchBox(def) : hurtbox(def);
       const antiAir = box && moveData(att).antiAir;
-      const can = antiAir ? airGrabbable(def) : lock ? lockGrabbable(def) : throwable(def);
+      const can = antiAir ? airGrabbable(def) : lock ? lockGrabbable(def) : box && moveData(att).hitstunGrab ? hitstunGrabbable(def) : throwable(def);
       if (box && body && can && overlap(box, body)) grabs.push([att, def]);
     }
     if (grabs.length === 2) {
@@ -2827,7 +2846,7 @@
     }
     for (const [att, def] of grabs) {
       att.moveHit = true;
-      att.grab = { timer: 0, move: att.move, back: att.move === "throw" && fourButtons(att) && !!att.throwBack };
+      att.grab = { timer: 0, move: att.move, back: att.move === "throw" && fourButtons(att) && !!att.throwBack, y0: att.y };
       att.pose = POSE.THROW;
       att.vx = 0;
       att.pushVx = 0;
@@ -2848,7 +2867,7 @@
       def.buffer = null;
       // 掴まれる少し前（投げ抜けの受付と同じフレーム数以内）にU＋Iを押していたら、投げ抜けになる
       // （ガード硬直が終わる頃に投げ返そうとしたら、相手の投げのほうが早かったとき）
-      def.techInput = !moveData(att).noTech && def.throwPressAge <= BATTLE.throwTechWindow;
+      def.techInput = !moveData(att).noTech && !(att.kongo > 0) && def.throwPressAge <= BATTLE.throwTechWindow;
       // 相手を自分の目の前に引き寄せる
       const near = ((CHARACTERS[att.charId].width + CHARACTERS[def.charId].width) / 2 + 4) * S;
       def.x = att.x + att.facing * near;
@@ -2890,7 +2909,7 @@
       if (m.noTech) {
         slamMotion(att, def, name, att.grab.timer / m.hold);
         if (att.grab.timer >= m.hold) finishThrow(state, att, def, m, name);
-      } else if (def.techInput && att.grab.timer <= BATTLE.throwTechWindow) {
+      } else if (def.techInput && !(att.kongo > 0) && att.grab.timer <= BATTLE.throwTechWindow) {
         record(state, att, name, "techs");
         throwTech(state, att, def);
       } else if (att.grab.back && att.grab.timer <= BATTLE.throwTechWindow + BATTLE.backThrowFrames) {
@@ -2906,7 +2925,17 @@
     const ground = C.GROUND_Y * S;
     const near = ((CHARACTERS[att.charId].width + CHARACTERS[def.charId].width) / 2 + 4) * S;
     const overhead = CHARACTERS[att.charId].height - 10;
-    if (name === "super") {
+    const m = CHARACTERS[att.charId].moves[name];
+    if (m.airSlam) {
+      // 空中投げ（ゴウの空岩落とし）：掴んだ高さから、相手を下に抱えて一緒に落ちる
+      const y0 = att.grab.y0 === undefined ? att.y : att.grab.y0;
+      att.y = y0 + Math.round((ground - y0) * t * t / S) * S;
+      def.x = att.x + Math.round((att.facing * near) / S / 2) * S;
+      def.y = Math.min(ground, att.y + 10 * S);
+      clampToStage(def);
+      return;
+    }
+    if (name === "super" || m.leap) {
       // 大地落とし：相手を頭の上に担いで高く跳び、落ちてくる（上り60%、下り40%）
       const u = t < 0.6 ? (t / 0.6) * 0.5 : 0.5 + ((t - 0.6) / 0.4) * 0.5;
       att.y = ground - Math.round(Math.sin(Math.PI * Math.min(1, u)) * 240) * S;
@@ -2914,8 +2943,9 @@
       def.y = att.y - overhead * S;
     } else {
       // 岩落とし：前の相手を頭の上まで持ち上げてから、前へ叩きつける。つかみ上げ：空中で掴んで頭の上から叩きつける
-      const up = name === "crouchSpecial" ? 0.3 : 0.55;
-      const a = t < up ? (name === "crouchSpecial" ? 1 : t / up) : 1 - (t - up) / (1 - up);
+      const lift = name === "crouchSpecial" || m.antiAir;
+      const up = lift ? 0.3 : 0.55;
+      const a = t < up ? (lift ? 1 : t / up) : 1 - (t - up) / (1 - up);
       const th = (Math.PI / 2) * Math.max(0, Math.min(1, a));
       def.x = att.x + Math.round(att.facing * Math.cos(th) * (near / S)) * S;
       def.y = ground - Math.round(Math.sin(th) * overhead) * S;
@@ -3213,8 +3243,10 @@
       updateClone(state, b, a);
       updateEcho(state, a);
       updateEcho(state, b);
+      for (const f of [a, b]) if (f.kongo > 0) f.kongo -= 1;
     } else {
       a.echo = b.echo = null;
+      a.kongo = b.kongo = 0;
       // 決着したら分身は消える（止まったまま残らない）
       for (const f of state.fighters) if (f.clone) vanishClone(state, f);
     }

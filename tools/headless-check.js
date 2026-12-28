@@ -4061,6 +4061,133 @@ require("../src/core/autobattle.js");
   console.log(`OK: セットプレイ探しと、CPUの連続技（${routes}通り）・セットプレイ（${plans}通り）。5ヒット以上は1分に よわい${easy.long.toFixed(1)}回・つよい${hard.long.toFixed(1)}回、セットプレイは ${easy.set.toFixed(1)}回・${hard.set.toFixed(1)}回`);
 }
 
+// ゴウ（4ボタンで作り直した版）：技の出し分け、コマンド投げ・対空投げ・空中投げ、ガード不能、踏ん張り、大地落とし、金剛、CPU
+{
+  const B = SF.input.BUTTON;
+  const CH = SF.characters.CHARACTERS;
+  const R = B.RIGHT;
+  const at = (gx, sx) => {
+    const st = newGame(1, ["gou4", "soma"]);
+    st.fighters[0].x = gx * S;
+    st.fighters[1].x = sx * S;
+    return st;
+  };
+  // p1・p2 は (フレーム) → 入力。出た技の名前を順に返す
+  const run = (st, frames, p1, p2 = () => 0) => {
+    const seen = [];
+    for (let i = 0; i < frames; i++) {
+      SF.game.step(st, [p1(i), p2(i)]);
+      const m = st.fighters[0].move;
+      if (m && seen[seen.length - 1] !== m) seen.push(m);
+    }
+    return seen;
+  };
+  const once = (map) => (i) => map[i] || 0;
+  assert.strictEqual(CH.gou4.health, 1300);
+
+  // 方向と強さで出る必殺技
+  for (const [dir, type] of [[0, "grab"], [R, "rush"], [B.DOWN, "lift"], [B.LEFT, "stomp"]]) {
+    for (const [b, power] of [[B.LIGHT, "Light"], [B.MEDIUM, "Medium"], [B.HEAVY, "Heavy"]]) {
+      assert.deepStrictEqual(run(at(300, 800), 3, once({ 0: B.SPECIAL | dir | b })), [type + power], `${type + power} が出ない`);
+    }
+  }
+
+  // 岩落とし：ガードしていても掴み、投げ抜けもできない。のけぞっている相手は掴めない
+  {
+    const st = at(300, 380);
+    run(st, 90, once({ 0: B.SPECIAL | B.MEDIUM }), (i) => B.RIGHT | (i === 9 ? B.LIGHT | B.MEDIUM : 0));
+    assert.strictEqual(st.fighters[1].health, 1000 - CH.gou4.moves.grabMedium.damage, "岩落としがガード中の相手を掴めない・投げ抜けされた");
+    const hs = at(300, 370);
+    run(hs, 60, once({ 0: B.LIGHT, 12: B.SPECIAL | B.LIGHT }));
+    assert.ok(1000 - hs.fighters[1].health < 100, "のけぞっている相手を岩落とし・小で掴めてしまう");
+  }
+
+  // 四股踏み：小は離れた地上の相手にも当たる（跳んでいれば当たらない）。大はガードできない
+  {
+    const far = at(200, 700);
+    run(far, 60, once({ 0: B.SPECIAL | B.LEFT | B.LIGHT }));
+    assert.strictEqual(far.fighters[1].health, 1000 - CH.gou4.moves.stompLight.damage, "四股踏み・小が離れた相手に当たらない");
+    const jump = at(200, 700);
+    run(jump, 60, once({ 0: B.SPECIAL | B.LEFT | B.LIGHT }), (i) => (i === 10 ? B.JUMP : 0));
+    assert.strictEqual(jump.fighters[1].health, 1000, "跳んでいる相手に四股踏み・小が当たった");
+    const guard = at(300, 385);
+    run(guard, 60, once({ 0: B.SPECIAL | B.LEFT | B.HEAVY }), () => B.RIGHT);
+    assert.strictEqual(guard.fighters[1].health, 1000 - CH.gou4.moves.stompHeavy.damage, "四股踏み・大をガードできてしまう");
+    const g2 = at(300, 385);
+    run(g2, 60, once({ 0: B.SPECIAL | B.LEFT | B.MEDIUM }), () => B.RIGHT);
+    assert.ok(g2.fighters[1].health > 1000 - 50, "四股踏み（中）がガードできない");
+  }
+
+  // つかみ上げ：跳んできた相手を掴む。空岩落とし：空中で空中の相手を掴む
+  {
+    const st = at(300, 560);
+    run(st, 90, once({ 18: B.SPECIAL | B.DOWN | B.MEDIUM }), (i) => (i < 3 ? B.JUMP | B.LEFT : 0));
+    assert.strictEqual(st.fighters[1].health, 1000 - CH.gou4.moves.liftMedium.damage, "つかみ上げが跳んできた相手を掴めない");
+    const air = at(300, 520);
+    run(air, 100, (i) => (i < 2 ? B.JUMP | R : i === 12 ? B.SPECIAL | B.MEDIUM : 0), (i) => (i < 2 ? B.JUMP | B.LEFT : 0));
+    assert.strictEqual(air.fighters[1].health, 1000 - CH.gou4.moves.airGrabMedium.damage, "空岩落としが空中の相手を掴めない");
+    assert.strictEqual(air.fighters[0].y, SF.constants.GROUND_Y * S, "空岩落としのあと地面に戻っていない");
+  }
+
+  // 大張り手・ぶちかまし・堅：出だしに1発だけ受け止めて、そのまま当たる
+  {
+    const st = at(300, 450);
+    run(st, 60, once({ 0: B.SPECIAL | R | B.HEAVY }), once({ 12: B.MEDIUM }));
+    const [g, s] = st.fighters;
+    assert.ok(g.health < 1300 && s.health < 1000, `ぶちかまし・堅が受け止めて当たらない（ゴウ${g.health}・相手${s.health}）`);
+  }
+
+  // 連続技：張り手 → 頭突き → ぶちかまし・運
+  {
+    const st = at(300, 370);
+    assert.deepStrictEqual(run(st, 70, once({ 0: B.LIGHT, 13: B.MEDIUM, 28: B.SPECIAL | R | B.MEDIUM })), ["standLight", "standMedium", "rushMedium"]);
+    assert.ok(1000 - st.fighters[1].health >= 180, `張り手 → 頭突き → 運 が連続技にならない（${1000 - st.fighters[1].health}）`);
+  }
+
+  // 大地落とし（1ゲージ）：のけぞっている相手も掴む（連続技の締め）。跳んでいる相手は掴めない
+  {
+    const st = at(300, 400);
+    st.fighters[0].gauge = 30000;
+    run(st, 150, once({ 0: B.LIGHT, 13: B.SUPER1 }));
+    assert.ok(1000 - st.fighters[1].health > 250, `張り手 → 大地落とし がつながらない（${1000 - st.fighters[1].health}）`);
+    assert.strictEqual(st.fighters[0].gauge, 20000, "大地落としで1本使っていない");
+    const jump = at(300, 500);
+    jump.fighters[0].gauge = 30000;
+    run(jump, 150, once({ 6: B.SUPER1 }), (i) => (i < 3 ? B.JUMP : 0));
+    assert.strictEqual(jump.fighters[1].health, 1000, "跳んでいる相手を大地落としで掴んだ");
+  }
+
+  // 金剛（3ゲージ）：投げが抜けられなくなり、掴める距離が伸びる。付いている間、相手はバーストを出せない
+  {
+    const st = at(300, 395);
+    st.fighters[0].gauge = 30000;
+    run(st, 50, once({ 0: B.SUPER3 }));
+    assert.ok(st.fighters[0].kongo > 0 && st.fighters[0].gauge === 0, "金剛が付かない");
+    // ふつうの投げが届かない距離（掴める距離 65＋30）から投げて、相手が投げ抜けを押しても決まる
+    run(st, 40, once({ 0: B.THROW }), (i) => (i === 6 ? B.THROW : 0));
+    assert.strictEqual(st.fighters[1].health, 1000 - CH.gou4.moves.throw.damage, "金剛の間の投げが伸びない・投げ抜けされた");
+    const plain = at(300, 395);
+    run(plain, 40, once({ 0: B.THROW }));
+    assert.strictEqual(plain.fighters[1].health, 1000, "金剛なしでも同じ距離の投げが届いた（テストの前提）");
+    const lock = at(300, 380);
+    lock.fighters[0].gauge = 30000;
+    lock.fighters[1].gauge = 30000;
+    run(lock, 45, once({ 0: B.SUPER3 }));
+    run(lock, 30, once({ 0: B.LIGHT, 4: B.BURST }), (i) => (i >= 6 && i < 10 ? B.BURST : 0));
+    assert.notStrictEqual(lock.fighters[1].move, "burst", "金剛の間に相手がバーストを出せた");
+  }
+
+  // CPU：つよいゴウがソウマとの試合を最後まで戦い、必殺技・投げ・ゲージ技を使う
+  {
+    const sum = SF.autobattle.createSummary();
+    for (const m of SF.autobattle.schedule({ chars: ["gou4", "soma"], levels: [2, 2], matches: 6, seed: 3, swap: true })) SF.autobattle.addMatch(sum, SF.autobattle.runMatch(m.seed, m.chars, m.levels));
+    const used = new Set();
+    for (const t of SF.autobattle.tables(sum)) if (/ゴウ/.test(t.title)) for (const r of t.rows) if (Number(r[2]) > 0) used.add(r[0]);
+    for (const name of ["岩落とし", "ぶちかまし・運", "ベアハッグ"]) assert.ok(used.has(name), `CPUのゴウが ${name} を使わない`);
+  }
+  console.log("OK ゴウ: 必殺技4方向×弱中強、岩落とし（ガード中も掴む・のけぞりは掴めない）、四股踏み（地震・ガード不能）、つかみ上げ・空岩落とし、踏ん張り、張り手→頭突き→運、大地落とし（連続技の締め）、金剛（投げが伸びる・抜けられない・バーストを封じる）、CPU");
+}
+
 // 2. 速さ：60秒の試合を100回ぶん、画面なしで進める
 const t0 = process.hrtime.bigint();
 for (let i = 0; i < 100; i++) runMatch(i + 1, 3600);

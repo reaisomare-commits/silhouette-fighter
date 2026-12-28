@@ -7,8 +7,8 @@
   const { CHARACTERS, BATTLE } = SF.characters;
 
   // 差し色：カゲツは刃が青、リンは鉢巻が赤。同じキャラ同士のときは右側を別の色にする
-  const ACCENT = { soma: "#2fd6c0", kagetsu: "#4da6ff", rin: "#ff4d4d", genma: "#b25cff", gou: "#ff8c2a", mukuro: "#9ad84a", kage: "#b9b4d6" };
-  const ACCENT_MIRROR = { soma: "#ffb03a", kagetsu: "#5cff8a", rin: "#ffd24d", genma: "#ff7ad9", gou: "#5fe0d0", mukuro: "#e0d24a", kage: "#f4f4f8" };
+  const ACCENT = { soma: "#2fd6c0", kagetsu: "#4da6ff", rin: "#ff4d4d", genma: "#b25cff", gou: "#ff8c2a", gou4: "#ff8c2a", mukuro: "#9ad84a", kage: "#b9b4d6" };
+  const ACCENT_MIRROR = { soma: "#ffb03a", kagetsu: "#5cff8a", rin: "#ffd24d", genma: "#ff7ad9", gou: "#5fe0d0", gou4: "#5fe0d0", mukuro: "#e0d24a", kage: "#f4f4f8" };
   // カゲ（隠しキャラ）の体の色：差し色はなく、完全なシルエット。黒よりうっすら明るい。同キャラ対戦の2Pは真っ白
   const KAGE_BODY = "#2e2a36";
   const KAGE_BODY_MIRROR = "#f4f4f6";
@@ -151,7 +151,7 @@
         ctx.fillStyle = "#000";
         return;
       }
-      if (f.charId === "gou") {
+      if (f.charId === "gou" || f.charId === "gou4") {
         // ゴウ：大きな体をあお向けに投げ出す。差し色の帯
         const len = CHARACTERS.gou.height * 0.72;
         limb(-len * 0.42, -16, len * 0.12, -16, 34);
@@ -849,7 +849,7 @@
       const hipY = airborne ? -h * 0.42 : crouching ? -h * 0.38 : -h * 0.42;
       let lean = { [POSE.GUARD_STAND]: -4, [POSE.GUARD_CROUCH]: -4, [POSE.BLOCK]: -6, [POSE.WALK_FORWARD]: 3, [POSE.STEP]: 12, [POSE.BACKSTEP]: -8, [POSE.HIT]: -12, [POSE.LAUNCH]: -10, [POSE.THROWN]: -12, [POSE.TECH]: -12, [POSE.THROW]: 6 }[p] || 0;
       if (atk) {
-        const fwd = { standLight: 8, standHeavy: 14, crouchLight: 4, crouchHeavy: 2, special: 10, throw: 8, super: 22, crouchSpecial: -6, airHeavy: 14 }[move] || 4;
+        const fwd = { headbutt: 26, standLight: 8, standHeavy: 14, crouchLight: 4, crouchHeavy: 2, special: 10, throw: 8, super: 22, crouchSpecial: -6, airHeavy: 14 }[move] || 4;
         lean = lerp(-4 * atk.wind, fwd, atk.ext);
         if (stomp && !atk.ext && !atk.rec) lean = -16 * atk.wind; // 足を振り上げる間は体を後ろへ反らす
       }
@@ -950,6 +950,10 @@
           front = { x: lean + lerp(30, 40, e), y: lerp(shoulderY + 40, headY - 70, e) };
           back = { x: lean + lerp(14, 20, e), y: lerp(shoulderY + 48, headY - 62, e) };
           palm = 11;
+        } else if (move === "headbutt") {
+          // 頭突き（4ボタンのゴウ）：両手で相手の肩をつかむように前へ出し、頭から突っ込む
+          front = { x: lean + lerp(26, 40, ext), y: shoulderY + lerp(26, 12, ext) };
+          back = { x: lean + lerp(14, 32, ext), y: shoulderY + lerp(36, 24, ext) };
         } else if (move === "airLight") {
           front = { x: lean + lerp(20, 40, ext), y: shoulderY + lerp(30, 64, ext) };
         } else if (move === "airHeavy") {
@@ -1252,7 +1256,7 @@
       const LEAN = { [POSE.GUARD_STAND]: -4, [POSE.GUARD_CROUCH]: -4, [POSE.BLOCK]: -6, [POSE.WALK_FORWARD]: 6, [POSE.STEP]: 18, [POSE.BACKSTEP]: -10, [POSE.HIT]: -14, [POSE.LAUNCH]: -10, [POSE.THROWN]: -12, [POSE.TECH]: -12, [POSE.THROW]: 10, [POSE.DASH_RECOVERY]: 4 };
       let lean = LEAN[p] || 2;
       if (atk) {
-        const fwd = { standLight: 8, standHeavy: 14, crouchLight: 10, crouchHeavy: 6, special: 10, airSpecial: 6, crouchSpecial: 2, throw: 10, super: -2, airLight: 4, airHeavy: 4, airCrouchSpecial: 0 }[move] || 4;
+        const fwd = { headbutt: 26, standLight: 8, standHeavy: 14, crouchLight: 10, crouchHeavy: 6, special: 10, airSpecial: 6, crouchSpecial: 2, throw: 10, super: -2, airLight: 4, airHeavy: 4, airCrouchSpecial: 0 }[move] || 4;
         lean = lerp(-4 * wind, fwd, ext);
       }
       if (f.grab) lean = 12;
@@ -1455,6 +1459,82 @@
 
     // キャラのシルエットを描く。
     // 足元を(0,0)、前（相手の方）を+x、上を-yとした向きで描き、左向きのときは左右反転する
+    // 4ボタンのゴウの技 → 前のゴウの描き方（似た動きの技）
+    const GOU4_POSE = { standMedium: "headbutt", crouchMedium: "crouchLight", crouchHeavy: "crouchLight", airMedium: "airLight", throw: "throw", super1: "super" };
+    function gou4Pose(move) {
+      if (!move) return move;
+      if (GOU4_POSE[move]) return GOU4_POSE[move];
+      if (/^(grab|airGrab)/.test(move)) return "special";
+      if (/^lift/.test(move)) return "crouchSpecial";
+      if (/^stomp/.test(move)) return "crouchHeavy";
+      if (/^rush/.test(move)) return "super";
+      if (/^airDive/.test(move)) return "airHeavy";
+      return move;
+    }
+    // 4ボタンのキャラに共通の、ゲージを使ったときの見た目（ゲージガードの盾・キャンセルの勢い・金剛の光・バースト）
+    function drawGauge4Fx(f, state, o) {
+      const { h, accent } = o;
+      const frame = state.frame;
+      if (f.kongo > 0) {
+        // 金剛：体のまわりが差し色に光り、両脇から炎が立ちのぼる
+        ctx.save();
+        ctx.strokeStyle = accent;
+        ctx.globalAlpha = 0.55 + 0.25 * Math.sin(frame * 0.4);
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, -h * 0.5, o.w * 0.95, h * 0.6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = accent;
+        for (let k = 0; k < 6; k++) {
+          const ph = (frame * 0.06 + k * 0.29) % 1;
+          const side = k % 2 ? 1 : -1;
+          ctx.globalAlpha = 0.8 * (1 - ph);
+          ctx.beginPath();
+          ctx.ellipse(side * (o.w * 0.75 + (k % 3) * 6), -h * (0.1 + ph * 0.9), 8 - ph * 5, 16 - ph * 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      if (f.move === "burst") {
+        const m = CHARACTERS[f.charId].moves.burst;
+        ctx.save();
+        ctx.globalAlpha = f.moveFrame <= m.invincible ? 0.85 : 0;
+        ctx.strokeStyle = "#ffe08a";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, -h * 0.5, 52, h * 0.6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (SF.game.gaugeGuarding(f)) {
+        ctx.save();
+        ctx.strokeStyle = accent;
+        for (let k = 0; k < 3; k++) {
+          ctx.globalAlpha = 0.85 - k * 0.22 + 0.1 * Math.sin(frame * 0.5 + k);
+          ctx.lineWidth = 6 - k * 1.5;
+          ctx.beginPath();
+          ctx.ellipse(o.w / 2 + 12 + k * 9, -h * 0.5, 15, h * (0.6 - k * 0.09), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (Math.abs(f.inertia) > 100) {
+        const back2 = -Math.sign(f.inertia) * f.facing;
+        ctx.save();
+        ctx.strokeStyle = "#d8f4ff";
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = Math.min(0.8, Math.abs(f.inertia) / 700);
+        for (let k = 0; k < 4; k++) {
+          const y = -h * (0.18 + k * 0.2);
+          ctx.beginPath();
+          ctx.moveTo(back2 * 24, y);
+          ctx.lineTo(back2 * (44 + Math.abs(f.inertia) / 14 - k * 6), y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
     function drawFighter(f, index, state) {
       const c = CHARACTERS[f.charId];
       const other = state.fighters[1 - index];
@@ -1538,6 +1618,13 @@
       }
       if (f.charId === "gou") {
         drawGou(f, state, { h, w, p, crouching, guarding, hurt, throwFollow, airborne, atk, move, accent });
+        ctx.restore();
+        return;
+      }
+      if (f.charId === "gou4") {
+        // 4ボタンのゴウ：前のゴウの体で、技の名前を前のゴウの似た技に置き換えて描く
+        drawGou(f, state, { h, w, p, crouching, guarding, hurt, throwFollow, airborne, atk, move: gou4Pose(move), accent });
+        drawGauge4Fx(f, state, { h, w, accent });
         ctx.restore();
         return;
       }
@@ -2690,11 +2777,11 @@
 
     // ---- メニュー（タイトル・モード選択・キャラ選択）と、試合の上に出す小さなメニュー ----
 
-    const CHAR_NOTE = { soma: "掌と蹴りで戦う標準型の体術使い", kagetsu: "リーチが長く一撃が重い剣士", rin: "速くて手数で攻める拳法家", genma: "ワープと術で翻弄する悪役", gou: "近づいて投げる力自慢の大男", mukuro: "頭を外して挟み撃つゾンビ", kage: "影に潜り分身で挟む隠しキャラ" };
+    const CHAR_NOTE = { soma: "掌と蹴りで戦う標準型の体術使い", kagetsu: "リーチが長く一撃が重い剣士", rin: "速くて手数で攻める拳法家", genma: "ワープと術で翻弄する悪役", gou: "近づいて投げる力自慢の大男", gou4: "近づいて投げる力自慢の大男", mukuro: "頭を外して挟み撃つゾンビ", kage: "影に潜り分身で挟む隠しキャラ" };
     // キャラ一覧に出す短い説明
-    const CHAR_SHORT = { soma: "何でもできる標準型", kagetsu: "飛び道具と対空", rin: "速さで攻める", genma: "離れて術で戦う", gou: "投げで大ダメージ", mukuro: "頭で有利を取る", kage: "分身で表裏" };
+    const CHAR_SHORT = { soma: "何でもできる標準型", kagetsu: "飛び道具と対空", rin: "速さで攻める", genma: "離れて術で戦う", gou: "投げで大ダメージ", gou4: "投げで大ダメージ", mukuro: "頭で有利を取る", kage: "分身で表裏" };
     // 判子に使う1文字
-    const CHAR_SEAL = { soma: "蒼", kagetsu: "影", rin: "拳", genma: "冥", gou: "剛", mukuro: "骸", kage: "朧" };
+    const CHAR_SEAL = { soma: "蒼", kagetsu: "影", rin: "拳", genma: "冥", gou: "剛", gou4: "剛", mukuro: "骸", kage: "朧" };
     const LEVEL_NOTE = ["はじめての人に", "慣れてきたら", "腕に自信がある人に", "対戦から学んだCPU"];
     const HINT_MENU = "↑↓：えらぶ　Enter：決定　Esc：もどる";
     const HINT_SELECT = "↑↓：項目をえらぶ　←→：変える　Enter：決定　Esc：もどる";
@@ -3169,6 +3256,24 @@
         airRiseLight: "無敵。最速", airRiseMedium: "無敵。前へ伸びる", airRiseHeavy: "無敵。高く昇る",
         feintLight: "下がって下段", feintMedium: "球をすり抜ける", feintHeavy: "中段で崩す",
       },
+      gou4: {
+        standLight: "弱なのに長い", standMedium: "近くの連続技", standHeavy: "1発受け止める", crouchLight: "最速の下段", crouchMedium: "長めの下段", crouchHeavy: "ダウンさせる下段",
+        airLight: "速い。弱へ2発", airMedium: "上の相手を落とす", airHeavy: "飛び込み", throw: "広めに掴む", super1: "無敵。連続技から掴む", super3: "投げが強くなる",
+        grabLight: "近くを速く掴む", grabMedium: "ふつうの距離", grabHeavy: "踏み込んで遠くまで",
+        rushLight: "球をすり抜ける", rushMedium: "当てて端へ運ぶ", rushHeavy: "1発受け止める",
+        liftLight: "近い跳びを掴む", liftMedium: "遠めの跳びを掴む", liftHeavy: "高い所を掴む",
+        stompLight: "地震で崩す", stompMedium: "地震でダウン", stompHeavy: "ガードできない",
+        airGrabLight: "空中の相手を掴む", airGrabMedium: "空中の相手を掴む", airGrabHeavy: "広く掴む",
+        airDiveLight: "真下へ落ちる", airDiveMedium: "斜め前へ落ちる", airDiveHeavy: "遠くへ落ちる",
+      },
+    };
+    // キャラごとのページの説明（なければソウマのもの）
+    const PAGE_TIPS4_CHAR = {
+      gou4: {
+        normal: "体力1300の投げの大男。張り手はリーチが長いが、腕にも攻撃が当たる。大張り手は出だしに1発だけ攻撃を受け止める（踏ん張り）。投げは掴める距離が広く、ダメージも大きい。",
+        special: "岩落としとつかみ上げは、ガードも投げ抜けもできないが、のけぞっている相手は掴めない。四股踏みの小・中は地上の相手に画面のどこでも当たる（跳んでいれば当たらない）。四股踏み・大はガードできない。",
+        air: "1回のジャンプで1回。方向なしと後ろは、空中の相手を掴んで一緒に落ちる空岩落とし。前と下は急降下の岩落。",
+      },
     };
     const PAGE_TIPS4 = {
       normal: "つなぎ○の技は、当たるかガードされたら必殺技や強い方の通常技へつながる。空G＝空中ガードできるか。空中HIT＝跳んでいる相手に当てたときの落ち方。",
@@ -3245,7 +3350,7 @@
         });
         y += rowH;
       });
-      wrapText(PAGE_TIPS4[part], x + 4, y + 18, w - 8, 13, "#ffd8a0", 19);
+      wrapText((PAGE_TIPS4_CHAR[id] || PAGE_TIPS4)[part], x + 4, y + 18, w - 8, 13, "#ffd8a0", 19);
     }
 
     function drawCharPage(id, top) {
