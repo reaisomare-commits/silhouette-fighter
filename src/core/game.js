@@ -110,6 +110,7 @@
       airLights: 0, // このジャンプで空中の弱を何発出したか（4ボタンのキャラ）
       holdX: 0, // 押している左右（1＝右、-1＝左）。空中ガードの判定に使う
       juggleTime: 0, // 浮いている間に、あと何フレーム攻撃が当たるか（ダウンする技を受けたあとは短い）
+      scaleDown: 0, // 今受けている連続技で、投げとキャンセルの分だけ余分に下がるダメージの割合（%）
       tumbles: 0, // 今の連続技で、ダウンする技を受けて何回はねた・浮いたか
       slowFall: false, // ゆっくり落ちているか
       bounceVx: 0, // はね返ったあとの横の速さ
@@ -421,6 +422,7 @@
     record(state, f, "cancel", "uses");
     if (opp.combo > 0) {
       f.cancelCombo = true;
+      opp.scaleDown += BATTLE.cancelScale;
       // 空中でやられている相手には、あと1発は当たるようにする
       if (opp.pose === POSE.LAUNCH) {
         opp.juggle = Math.max(1, opp.juggle);
@@ -1054,6 +1056,7 @@
         f.combo = 0;
         f.comboDamage = 0;
         f.tumbles = 0;
+        f.scaleDown = 0;
       }
     } else if (f.stun > 0 && !f.onGround) {
       // 空中ガードの硬直。落ちながら動けない
@@ -2377,8 +2380,9 @@
   }
 
   // 連続技のn発目のダメージの割合（%）
-  function comboRate(n) {
-    return Math.max(100 - BATTLE.comboScaleStep * (n - 1), BATTLE.comboScaleMin);
+  // down＝投げ・キャンセルの分の補正（%）
+  function comboRate(n, down = 0) {
+    return Math.max(100 - BATTLE.comboScaleStep * (n - 1) - down, BATTLE.comboScaleMin);
   }
 
   // コンボ補正をかけたダメージを与える。n発目は 100% − 10%×(n−1)（最低10%）
@@ -2388,7 +2392,7 @@
       state.effects.push({ kind: "text", text: "隙狩り！", x: def.x / S, y: def.y / S - 190, life: 45 });
     }
     def.combo += 1;
-    let rate = comboRate(def.combo);
+    let rate = comboRate(def.combo, def.scaleDown);
     const mv = CHARACTERS[att.charId].moves[name];
     if (mv && mv.hits) {
       // 何回も当たるゲージ技：1発目で割合を決めて、最後まで同じ。minRate より下がらない
@@ -2978,6 +2982,7 @@
       def.vx = att.facing * m.toss.forward * S;
       def.pushVx = 0;
       tumble(att, def, m, att.facing);
+      def.scaleDown += BATTLE.throwScale; // このあとの追撃はダメージが下がる
       def.downCut = BATTLE.tumble.downCut;
     } else {
       knockDown(def);
@@ -3158,6 +3163,8 @@
         const refund = BATTLE.cancel.cost * GAUGE_FULL;
         if (late && f.cancelling.super3 && f.specialAge === 0 && f.gauge + refund >= CHARACTERS[f.charId].moves.super3.cost * GAUGE_FULL) {
           f.gauge += refund;
+          const opp = state.fighters[1 - i];
+          if (opp.combo > 0) opp.scaleDown -= BATTLE.cancelScale;
           f.cancelling = null;
           f.cancelCool = 0;
           state.cancelFreeze = 0;
@@ -3184,6 +3191,7 @@
         f.combo = 0;
         f.comboDamage = 0;
         f.tumbles = 0;
+        f.scaleDown = 0;
         state.fighters[1 - state.fighters.indexOf(f)].cancelCombo = false;
       }
     }

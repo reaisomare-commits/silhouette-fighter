@@ -1229,6 +1229,7 @@ function combo(att, def, first, steps, gap = 60, guard = 0) {
   const rates = [];
   for (let n = 1; n <= 12; n++) rates.push(SF.game.comboRate(n));
   assert.deepStrictEqual(rates, [100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 10, 10]);
+  assert.deepStrictEqual([2, 5, 9].map((n) => SF.game.comboRate(n, 30)), [60, 30, 10]); // 投げ・キャンセルの分を引いても10%より下がらない
   console.log(`OK コンボ補正: ${rates.join("%→")}%`);
 }
 
@@ -3536,9 +3537,25 @@ require("../src/core/autobattle.js");
     run(st, 1, I);
     until(st, () => f.moveHit);
     assert.strictEqual(d.combo, 2);
+    // キャンセル1回につき10%、2発目の90%からさらに下がる
+    assert.strictEqual(before - d.health, Math.floor((moves.standMedium.damage * 80) / 100));
+    assert.strictEqual(d.scaleDown, SF.characters.BATTLE.cancelScale);
     assert.strictEqual(f.gauge - g, Math.floor(((before - d.health) * gauge4.dealt * 100 * gauge4.cancelledRate) / 100 / 1000));
     until(st, () => d.combo === 0);
     assert.ok(!f.cancelCombo);
+    assert.strictEqual(d.scaleDown, 0, "連続技が終わったら補正も戻る");
+  }
+  {
+    // キャンセルのつもりの中＋強に必殺技が少し遅れて3ゲージ技になったときは、キャンセルの補正は付かない
+    const { st, f, d } = make(62, [3, 0]);
+    run(st, 1, I);
+    until(st, () => f.moveHit && st.hitstop === 0);
+    run(st, 1, I | O);
+    until(st, () => st.cancelFreeze > 0);
+    assert.strictEqual(d.scaleDown, SF.characters.BATTLE.cancelScale);
+    run(st, 1, P | I | O);
+    assert.ok(f.echo && d.combo === 1);
+    assert.strictEqual(d.scaleDown, 0);
   }
 
   // バースト：のけぞり中・空中やられ・ダウン中に出せて、相手は吹き飛び、ダメージはない。2本減る
@@ -3720,7 +3737,10 @@ require("../src/core/autobattle.js");
           assert.strictEqual(f.gauge, 2.5 * BAR);
           until(st, () => st.cancelFreeze === 0, aim ? (f.facing === 1 ? R : L) : 0);
           run(st, 1, I);
+          const health = d.health;
           until(st, () => d.combo >= 2, 0, 0, 25);
+          // 投げのあとは20%、キャンセルで10%、2発目の90%からさらに下がる
+          assert.strictEqual(health - d.health, Math.floor((moves[f.move].damage * 60) / 100));
         }
       }
     }

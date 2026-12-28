@@ -455,6 +455,9 @@
     // コンボ補正：1発目100%、そこから1発ごとに comboScaleStep %ずつ下がり、comboScaleMin %より下がらない
     comboScaleStep: 10,
     comboScaleMin: 10,
+    // 4ボタンのキャラだけの補正：上の割合から、さらに引く（%）。その連続技が終わるまで続く。合わせても comboScaleMin より下がらない
+    throwScale: 20, // 投げのあとの追撃
+    cancelScale: 10, // 連続技の途中でキャンセルを使うたびに
     chipRate: 10, // 必殺技をガードしたときに減る体力（ダメージの何%か）
     backstepPunishRate: 125, // バックステップの止まり際に攻撃・投げを受けたときのダメージ（%。連続技の1発目だけ）
     throwInputWindow: 2, // 弱と強（4ボタンのキャラは弱と中）をこのフレーム数以内のずれで押せば「同時押し」とみなす

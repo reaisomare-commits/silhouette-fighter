@@ -216,10 +216,10 @@
   function keyOf(node) {
     const [f, d] = node.st.fighters;
     const r = (v, n) => Math.round(v / n);
-    return [f.move, f.moveFrame, f.moveHit ? 1 : 0, r(f.x, 200), r(f.y, 200), r(f.vx, 50), r(f.vy, 50), f.chainLights, f.airLights, f.airSpecialUsed ? 1 : 0, r(f.gauge, 500), f.echo ? 1 : 0, d.pose, d.stun, r(d.x, 200), r(d.y, 200), r(d.vy, 50), d.juggle, d.juggleTime, d.tumbles, d.combo, node.st.hitstop, node.st.projectiles.length].join();
+    return [f.move, f.moveFrame, f.moveHit ? 1 : 0, r(f.x, 200), r(f.y, 200), r(f.vx, 50), r(f.vy, 50), f.chainLights, f.airLights, f.airSpecialUsed ? 1 : 0, r(f.gauge, 500), f.echo ? 1 : 0, d.pose, d.stun, r(d.x, 200), r(d.y, 200), r(d.vy, 50), d.juggle, d.juggleTime, d.tumbles, d.combo, d.scaleDown, node.st.hitstop, node.st.projectiles.length].join();
   }
 
-  const rateNext = (d) => G.comboRate(d.combo + 1);
+  const rateNext = (d) => G.comboRate(d.combo + 1, d.scaleDown);
 
   // 手順を、技の並びだけの名前にする（待ち時間のちがいをまとめる）
   const nameOf = (steps) => steps.map((s) => s.act).join(" ");

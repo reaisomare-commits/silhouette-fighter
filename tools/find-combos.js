@@ -1,5 +1,5 @@
 // コンボ探しを画面なしで行い、見つかったものを表示・保存する（しくみは src/core/combo.js）。
-// 使い方: node tools/find-combos.js [保存先.json] [--only 始動] [--gauge 0,1,2,3,echo] [--char キャラ] [--loops]
+// 使い方: node tools/find-combos.js [保存先.json] [--only 始動] [--gauge 0,1,2,3,echo] [--char キャラ] [--loops] [--rule 名前=数字,…]
 //   例: node tools/find-combos.js combos.json
 //   始動（light・low・medium・heavy・sweep・overhead・jumpin・throw・antiAir・crumple・any）× 画面中央・画面端 × 始めのゲージ（使わない・1本・2本・3本・影重ね中）ごとに探す。
 //   それぞれ3つを選ぶ：
@@ -12,6 +12,14 @@ const os = require("node:os");
 const { Worker, isMainThread, parentPort, workerData } = require("node:worker_threads");
 for (const f of ["constants", "rng", "input", "characters", "game", "combo"]) require(`../src/core/${f}.js`);
 const K = globalThis.SF.combo;
+// --rule 名前=数字：src/core/characters.js の BATTLE の数字を、試しに変えて探す（ゲームの数字は変えない）
+const ruleAt = process.argv.indexOf("--rule");
+if (ruleAt > 0)
+  for (const kv of process.argv[ruleAt + 1].split(",")) {
+    const [k, v] = kv.split("=");
+    if (typeof globalThis.SF.characters.BATTLE[k] !== "number") throw new Error(`--rule の ${k} がない`);
+    globalThis.SF.characters.BATTLE[k] = Number(v);
+  }
 const FULL = globalThis.SF.game.GAUGE_FULL;
 
 const EASY = { inputs: 7, window: 4 };
@@ -94,7 +102,7 @@ if (!isMainThread) {
     if (out) fs.writeFileSync(out, JSON.stringify({ version: globalThis.SF.constants.VERSION, char, tried, results }, null, 1));
   };
   for (let i = 0; i < Math.min(os.cpus().length, jobs.length); i++) {
-    const w = new Worker(__filename, { workerData: { chars: [char, char], loops } });
+    const w = new Worker(__filename, { argv: process.argv.slice(2), workerData: { chars: [char, char], loops } });
     let mine = -1;
     const give = () => (next < jobs.length ? w.postMessage(jobs[(mine = next++)]) : w.terminate());
     w.on("message", (r) => {
