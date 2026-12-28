@@ -3946,6 +3946,29 @@ require("../src/core/autobattle.js");
   console.log("OK: ソウマのゲージ（溜まり方・1ゲージ技・3ゲージ技・キャンセル・バースト・ゲージガード）");
 }
 
+// コンボ探し（src/core/combo.js）：見つけた手順が本当につながるか、同じ結果になるか
+{
+  require("../src/core/combo.js");
+  const K = SF.combo;
+  const setup = { chars: ["soma", "soma"], starter: "light", place: "mid", gauge: 0 };
+  const { list, ongoing } = K.search(setup, { limit: 30, spend: false });
+  assert.strictEqual(ongoing, 0);
+  const top = K.verify(setup, list[0]);
+  assert.ok(top && top.spent === 0 && top.hits >= 4 && top.damage > 200, "弱からのゲージなしの連続技");
+  assert.strictEqual(K.search(setup, { limit: 30, spend: false }).list[0].damage, list[0].damage); // 何度探しても同じ
+  // 要らない入力は取りのぞかれる
+  const poke = K.verify(setup, { steps: [{ t: 2, act: "nLight" }, { t: 6, act: "nMedium" }], damage: 84, hits: 2 });
+  assert.ok(poke, "弱 → 中");
+  assert.strictEqual(K.trim(setup, { ...poke, steps: [...poke.steps, { t: 200, act: "nLight" }] }).steps.length, 2);
+  assert.ok(K.windows(setup, poke)[1] >= 5);
+  // 間が空いて、相手がガードできるものは、連続技と認めない
+  const late = [{ t: 2, act: "nMedium" }, { t: 45, act: "nMedium" }];
+  const r = K.replay(setup, late, { defence: "guard" });
+  assert.strictEqual(r.hits, 1);
+  assert.strictEqual(K.verify(setup, { steps: late, damage: 114, hits: 2 }), null);
+  console.log("OK: コンボ探し（見つけた手順の確認・要らない入力・ガードできるつなぎ）");
+}
+
 // 2. 速さ：60秒の試合を100回ぶん、画面なしで進める
 const t0 = process.hrtime.bigint();
 for (let i = 0; i < 100; i++) runMatch(i + 1, 3600);
