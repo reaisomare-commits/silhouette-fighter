@@ -155,6 +155,7 @@
     burst: 60, // 連続技を burstDamage より多く受けたらバースト（連続技1回ごとに決める）
     burstDamage: 110,
     cancelHit: 60, // 当てた強攻撃をキャンセルして、もう一度攻める
+    cancelThrow: 35, // 投げのあとをキャンセルして追撃する
     cancelBlock: 45, // 防がれて反撃される技をキャンセルして隙を消す
     guard: 20, // ゲージガードを使う（画面端では2倍）
   };
@@ -556,6 +557,18 @@
           if (hit) cpu.queue.push(BUTTON.MEDIUM);
           return finish(cpu, CANCEL);
         }
+      }
+    }
+
+    // 投げのあと（4ボタンのキャラ）：キャンセルで追いかけて、浮いている相手に追撃する
+    if (me.pose === POSE.THROW && !me.move && !me.grab && me.stun > 0 && opp.pose === POSE.LAUNCH && cpu.cancelKey !== "throw" + opp.tumbles + cpu.myMoveId && confirmed && SF.game.canCancel(me)) {
+      cpu.cancelKey = "throw" + opp.tumbles + cpu.myMoveId;
+      if (chance(cpu, (lv.superUse * GAUGE4.cancelThrow) / 100)) {
+        cpu.hold = 0;
+        cpu.thinkTimer = 0;
+        cpu.queue = Array(state.hitstop + SF.characters.BATTLE.cancel.freeze).fill(forward);
+        cpu.queue.push(BUTTON.MEDIUM);
+        return finish(cpu, CANCEL);
       }
     }
 
@@ -962,7 +975,8 @@
         cpu.queue.push(BUTTON.DOWN | BUTTON.SPECIAL, BUTTON.DOWN);
         return finish(cpu, BUTTON.DOWN);
       case "throw":
-        return finish(cpu, throwButtons(me.charId));
+        // 自分の後ろの方が画面端に近ければ、後ろ投げで端へ送る（4ボタンのキャラ）
+        return finish(cpu, throwButtons(me.charId) | (CHARACTERS[me.charId].buttons === 4 && (me.facing === 1 ? me.x / S < SF.constants.STAGE_WIDTH * 0.35 : me.x / S > SF.constants.STAGE_WIDTH * 0.65) ? back : 0));
       case "forward":
         cpu.hold = forward;
         return finish(cpu, forward);

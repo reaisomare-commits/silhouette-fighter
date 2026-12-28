@@ -40,7 +40,9 @@
   function burstInput(d, state, me) {
     const roll = (n) => SF.rng.nextInt(d.rng, n);
     const down = me.pose === SF.game.POSE.DOWN;
-    if (me.combo === 0) d.burstWait = -1;
+    const thrown = me.pose === SF.game.POSE.THROWN;
+    if (me.combo === 0 && !thrown) d.burstWait = -1;
+    if (d.burstWait < 0 && thrown && d.pose !== me.pose && roll(100) < BURST_HIT) d.burstWait = roll(6);
     if (d.burstWait < 0 && me.combo > d.combo && roll(100) < BURST_HIT) d.burstWait = roll(12);
     if (d.burstWait < 0 && down && d.pose !== me.pose && roll(100) < BURST_DOWN) d.burstWait = roll(25);
     d.combo = me.combo;

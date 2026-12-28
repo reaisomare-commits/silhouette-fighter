@@ -117,6 +117,7 @@
       downCut: 0, // 次に倒れたときのダウンの時間を減らすフレーム（はねていた時間の分。マイナスなら増える）
       strongPress: 99, // 中か強（必殺技を除く）を最後に押してからのフレーム
       strongAge: 99, // 今押している中・強より前に、中か強を押してからのフレーム
+      throwBack: false, // 今の投げが後ろ投げか
       cancelCool: 0, // 次のキャンセルを使えるまでのフレーム
       juggle: 0, // カウンターで浮かされて、落ちるまでにあと何発当たるか
       glide: null, // 運ばれている・位置が入れ替わっている途中 { t, from, to }
@@ -414,12 +415,21 @@
     f.vy = y > 0 ? c.airDown * S : y < 0 ? -c.airUp * S : -3 * S;
   }
 
-  // バースト：やられている間とダウン中に出せる（掴まれている間・相手がゲージ技を出している間・体力0は出せない）
+  // バースト：やられている間・掴まれている間・ダウン中に出せる（相手がゲージ技を出している間・体力0は出せない）
   function canBurst(f) {
-    return !f.burstLocked && fourButtons(f) && f.health > 0 && HURT_POSES.has(f.pose) && hasBars(f, CHARACTERS[f.charId].moves.burst.cost);
+    return !f.burstLocked && fourButtons(f) && f.health > 0 && (HURT_POSES.has(f.pose) || f.pose === POSE.THROWN) && hasBars(f, CHARACTERS[f.charId].moves.burst.cost);
   }
   function startBurst(state, f) {
     f.gauge -= CHARACTERS[f.charId].moves.burst.cost * GAUGE_FULL;
+    const opp = state.fighters[1 - state.fighters.indexOf(f)];
+    if (f.pose === POSE.THROWN && opp.grab) {
+      // 掴んでいた手をほどく。投げようとした側には、少しだけ動けない時間が残る（そのあとガードは間に合う）
+      releaseGrab(state, opp);
+      opp.move = null;
+      opp.pose = POSE.THROW;
+      opp.stun = BATTLE.throwBroken;
+      f.techInput = false;
+    }
     for (const k of ["stun", "juggle", "downTimer", "downFrame", "vx", "vy", "pushVx", "inertia", "landingTimer"]) f[k] = 0;
     f.dizzy = false;
     f.glide = null;
@@ -834,7 +844,7 @@
     const win = BATTLE.throwInputWindow;
     const used = () => (f.lightAge = f.mediumAge = f.heavyAge = f.throwPressAge = 99);
     const three = Math.max(light, medium, f.heavyAge) <= BATTLE.burstWindow;
-    if (HURT_POSES.has(f.pose) && (keys.burst || three)) {
+    if ((HURT_POSES.has(f.pose) || f.pose === POSE.THROWN) && (keys.burst || three)) {
       used();
       return canBurst(f) ? "burst" : "none";
     }
@@ -854,7 +864,7 @@
     const pair = f.cancelCool > 0 ? Math.max(f.mediumAge, f.heavyAge) <= BATTLE.burstWindow : Math.max(f.mediumAge, f.heavyAge) <= win && clean;
     if (!(keys.cancel || keys.burst || pair || three)) return null;
     used();
-    if (!three && !keys.burst && canCancel(f)) return "cancel";
+    if (!three && !keys.burst && (canCancel(f) || (f.grab && hasBars(f, BATTLE.cancel.cost)))) return "cancel";
     if (f.cancelCool > 0) f.cancelCool = Math.max(f.cancelCool, BATTLE.cancel.mash); // 連打している間は出ないまま
     // 少しずれて押したせいで覚えた・出かけた攻撃は、出なかったことにする
     if (["medium", "heavy", "throw"].includes(f.buffer)) f.buffer = null;
@@ -885,6 +895,7 @@
       f.throwPressAge = 0;
       f.lightAge = 99;
       f.mediumAge = 99;
+      f.strongPress = 99; // 投げのために押した中は、連打に数えない（すぐあとの中＋強でキャンセルできるように）
       return "throw";
     }
     return p.heavy ? "heavy" : p.medium ? "medium" : p.light ? "light" : null;
@@ -916,7 +927,7 @@
     f.holdSpecial = isDown(input, BUTTON.SPECIAL);
     if (f.gaugeAct) {
       const act = f.gaugeAct;
-      f.gaugeAct = null;
+      if (act !== "cancel" || !f.grab) f.gaugeAct = null; // 掴んでいる間に押したキャンセルは、投げきった瞬間に出す
       f.burstLocked = SUPERS4.includes(state.fighters[1 - state.fighters.indexOf(f)].move);
       if (act === "cancel" ? canCancel(f) : canBurst(f)) {
         if (act === "cancel") startCancel(state, f);
@@ -1048,6 +1059,7 @@
         record(state, f, f.move, "uses", -1); // 出かけた技は出なかったことにして、投げを数える
         record(state, f, "throw", "uses");
         f.move = "throw";
+        f.throwBack = f.holdBack;
         f.buffer = null;
         f.crouching = false;
         f.moveFrame += 1;
@@ -1202,6 +1214,7 @@
         f.vx = 0;
         f.crouching = false;
         startMove(state, f, "throw");
+        f.throwBack = f.holdBack; // 後ろを押しながらなら後ろ投げ（4ボタンのキャラ）
       } else if (SPECIALS4.includes(wantAttack)) {
         const name = special4(state, f, wantAttack);
         f.vx = 0;
@@ -2337,8 +2350,11 @@
   function releaseGrab(state, f) {
     if (!f.grab) return;
     f.grab = null;
+    f.gaugeAct = null;
     const other = state.fighters[1 - state.fighters.indexOf(f)];
-    if (other.pose === POSE.THROWN) other.pose = POSE.STAND;
+    // 後ろ投げで持ち上げている途中なら、空中から落ちる
+    if (other.y < C.GROUND_Y * S) other.onGround = false;
+    if (other.pose === POSE.THROWN) other.pose = other.onGround ? POSE.STAND : POSE.JUMP;
   }
 
   // 当たった瞬間に止まる時間。4ボタンのキャラの技は長めで、強い技ほど長い
@@ -2736,7 +2752,7 @@
     }
     for (const [att, def] of grabs) {
       att.moveHit = true;
-      att.grab = { timer: 0, move: att.move };
+      att.grab = { timer: 0, move: att.move, back: att.move === "throw" && fourButtons(att) && !!att.throwBack };
       att.pose = POSE.THROW;
       att.vx = 0;
       att.pushVx = 0;
@@ -2769,6 +2785,7 @@
   function throwTech(state, a, b) {
     for (const f of [a, b]) {
       f.grab = null;
+      f.gaugeAct = null;
       f.move = null;
       f.action = null;
       f.buffer = null;
@@ -2801,6 +2818,8 @@
       } else if (def.techInput && att.grab.timer <= BATTLE.throwTechWindow) {
         record(state, att, name, "techs");
         throwTech(state, att, def);
+      } else if (att.grab.back && att.grab.timer <= BATTLE.throwTechWindow + BATTLE.backThrowFrames) {
+        if (att.grab.timer > BATTLE.throwTechWindow) backThrowMotion(att, def, (att.grab.timer - BATTLE.throwTechWindow) / BATTLE.backThrowFrames);
       } else if (att.grab.timer > BATTLE.throwTechWindow) {
         finishThrow(state, att, def, m, name);
       }
@@ -2829,9 +2848,26 @@
     clampToStage(def);
   }
 
-  // 投げる：相手を前に放り投げてダウンさせる
+  // 後ろ投げの動き（t は 0〜1）：相手を頭の上を通して、自分の後ろへ回す。後ろに場所がなければ、その分だけ前へ出る
+  function backThrowMotion(att, def, t) {
+    const near = ((CHARACTERS[att.charId].width + CHARACTERS[def.charId].width) / 2 + 4) * S;
+    const probe = { charId: def.charId, x: att.x - att.facing * near };
+    clampToStage(probe);
+    att.x = probe.x + att.facing * near;
+    const th = Math.PI * t;
+    def.x = att.x + Math.round((att.facing * Math.cos(th) * near) / S) * S;
+    def.y = (C.GROUND_Y - Math.round(Math.sin(th) * (CHARACTERS[att.charId].height - 10))) * S;
+    clampToStage(def);
+  }
+
+  // 投げる：相手を前（後ろ投げなら後ろ）に放り投げてダウンさせる
   function finishThrow(state, att, def, m, name) {
     const ground = C.GROUND_Y * S;
+    if (att.grab.back) {
+      att.facing = -att.facing;
+      def.facing = -att.facing;
+      def.y = ground;
+    }
     att.grab = null;
     att.move = null;
     att.pose = POSE.THROW;
@@ -2862,17 +2898,20 @@
       return;
     }
     if (fourButtons(def) && fourButtons(att)) {
-      // 地面に叩きつけられて、はね返ってからダウンする
+      // 高めに放り投げられ、ゆっくり落ちてダウンする（その間にキャンセルすれば追撃できる）
       def.pose = POSE.LAUNCH;
       def.stun = 0;
       def.crouching = false;
       def.onGround = false;
-      def.vy = -BATTLE.tumble.hopUp * S;
-      def.vx = 0;
+      def.vy = -m.toss.up * S;
+      def.vx = att.facing * m.toss.forward * S;
+      def.pushVx = 0;
       tumble(att, def, m, att.facing);
       def.downCut = BATTLE.tumble.downCut;
-    } else knockDown(def);
-    def.pushVx = (att.facing * (m.noTech ? 30 : 60) * S) / 5;
+    } else {
+      knockDown(def);
+      def.pushVx = (att.facing * (m.noTech ? 30 : 60) * S) / 5;
+    }
     state.hitstop = Math.max(state.hitstop, BATTLE.hitstopHit);
     state.effects.push({ kind: "hit", x: def.x / S, y: def.y / S - 20, life: 14 });
   }

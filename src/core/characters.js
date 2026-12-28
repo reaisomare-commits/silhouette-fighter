@@ -427,7 +427,7 @@
         airRiseLight: { name: "空衝掌・払", kind: "special", startup: 5, active: 6, recovery: null, hitAdv: "down", blockAdv: -14, damage: 70, guard: "mid", hitbox: { x1: -12, x2: 54, y1: 50, y2: 190 }, push: 14, stall: "stop", lift: { up: 5, forward: 1 }, emergeInvincible: 6, landingLag: 16, airBlock: false, airHit: "down", counter: { down: 10 } },
         airRiseMedium: { name: "空衝掌・追", kind: "special", startup: 7, active: 7, recovery: null, hitAdv: "down", blockAdv: -18, damage: 85, guard: "mid", hitbox: { x1: 0, x2: 78, y1: 50, y2: 205 }, push: 14, stall: "stop", lift: { up: 7, forward: 5 }, emergeInvincible: 8, landingLag: 20, airBlock: false, airHit: "down", counter: { down: 15 } },
         airRiseHeavy: { name: "空衝掌・極", kind: "special", startup: 10, active: 9, recovery: null, hitAdv: "down", blockAdv: -26, damage: 110, guard: "mid", hitbox: { x1: -12, x2: 64, y1: 40, y2: 220 }, push: 14, stall: "stop", lift: { up: 11, forward: 1.5 }, emergeInvincible: 11, landingLag: 26, airBlock: false, airHit: "down", counter: { down: 20 } },
-        throw: { name: "巻き投げ", kind: "throw", startup: 5, active: 2, recovery: 22, damage: 120, hitbox: { x1: 0, x2: 52, y1: 0, y2: 150 } },
+        throw: { name: "巻き投げ", kind: "throw", startup: 5, active: 2, recovery: 22, damage: 120, hitbox: { x1: 0, x2: 52, y1: 0, y2: 150 }, fall: "slow", toss: { up: 6.6, forward: 1.6 } },
         // ---- ゲージ技（地上だけ）。hits＝何フレーム目に何ダメージの攻撃が当たるか。最後の1発で blow の速さで吹き飛ばす。minRate＝コンボ補正でこれより下がらない（%） ----
         // 1ゲージ：出だしが無敵の、連続技の締め・切り返し
         super1: { name: "重環掌", kind: "super", cost: 1, freeze: 24, startup: 7, active: 22, recovery: 28, hitAdv: "down", blockAdv: -22, damage: 210, guard: "mid", hitbox: { x1: 0, x2: 96, y1: 40, y2: 150 }, push: 20, lunge: { from: 3, to: 26, speed: 4 }, emergeInvincible: 9, airBlock: false, airHit: "down", hits: [{ at: 7, damage: 50 }, { at: 16, damage: 50 }, { at: 25, damage: 110 }], minRate: 30, blow: { up: 8, forward: 7 } },
@@ -460,6 +460,8 @@
     throwInputWindow: 2, // 弱と強（4ボタンのキャラは弱と中）をこのフレーム数以内のずれで押せば「同時押し」とみなす
     throwTechWindow: 8, // 投げが決まってから何フレーム以内にU＋Iを押せば投げ抜けできるか
     throwFinish: 30, // 投げきったあと、投げた側が動けるまで（F）
+    backThrowFrames: 12, // 後ろ投げ（4ボタンのキャラ）：投げ抜けの受付のあと、相手を後ろへ回すのにかかる時間
+    throwBroken: 10, // 掴んだ相手にバーストを出されたとき、投げようとした側が動けない時間
     throwTechStun: 14, // 投げ抜けしたあと、両方が動けるまで（F）
     throwTechPush: 40, // 投げ抜けで離れる距離（ピクセル、それぞれ）
     airHitLow: 12, // 空中攻撃が表どおりの有利になる高さ（着地の何フレーム前より下で当てたか）

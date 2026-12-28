@@ -385,6 +385,11 @@
       } else if (hurt) {
         front = { x: lean - 22, y: shoulderY - 6, bend: 8, palm: 2.6 };
         back = { x: lean + 14, y: shoulderY + 34, bend: 6, palm: 1 };
+      } else if (f.grab && f.grab.back && f.grab.timer > SF.characters.BATTLE.throwTechWindow) {
+        // 後ろ投げ：両手で相手を頭の上から後ろへ回す
+        const th = Math.PI * Math.min(1, (f.grab.timer - SF.characters.BATTLE.throwTechWindow) / SF.characters.BATTLE.backThrowFrames);
+        front = { x: lean + 46 * Math.cos(th), y: shoulderY - 44 * Math.sin(th) + 8, bend: -5, palm: -th };
+        back = { x: lean + 40 * Math.cos(th), y: shoulderY - 40 * Math.sin(th) + 18, bend: 5, palm: -th };
       } else if (throwFollow || move === "throw") {
         const e = throwFollow ? 1 : Math.max(ext, wind * 0.5);
         front = { x: lean + lerp(34, 50, e), y: shoulderY + lerp(14, throwFollow ? 46 : 14, e), bend: -5, palm: 0.3 };
@@ -3051,7 +3056,7 @@
           ["空中 {LIGHT} {MEDIUM} {HEAVY}", "空中攻撃（弱＝速い、中＝上に強い、強＝飛び込み）"],
           ["{SPECIAL}＋{LIGHT} {MEDIUM} {HEAVY}", "必殺技。方向（なし・前・下・後ろ）で種類が変わる。空中でも出る"],
           ["カウンターヒット", "相手の技の出だしに当てると、ダメージ1.2倍＋技ごとの効果"],
-          ["{LIGHT}＋{MEDIUM}", "投げ（近くで。投げられたら8F以内に同じ押し方で投げ抜け）"],
+          ["{LIGHT}＋{MEDIUM}", "投げ（後ろを押しながらで後ろ投げ。8F以内に同じ押し方で投げ抜け）"],
         ],
         tip: "ガードを固める相手には投げ、投げようとする相手には攻撃が勝ちます。",
       },
@@ -3074,7 +3079,7 @@
           ["{MEDIUM}＋{HEAVY}", "キャンセル（0.5本）：いつでも動きを止める。停止中に押した方向へ勢いがつく"],
           ["{SPECIAL}＋{LIGHT}＋{MEDIUM}", "1ゲージ技：出だしが無敵。連続技の締めや切り返しに。必殺技からも出せる"],
           ["{SPECIAL}＋{MEDIUM}＋{HEAVY}", "3ゲージ技：遠くまで踏み込む大技。出だしが無敵"],
-          ["{LIGHT}＋{MEDIUM}＋{HEAVY}", "バースト（2本）：やられている間かダウン中に吹き飛ばす。ガードできる"],
+          ["{LIGHT}＋{MEDIUM}＋{HEAVY}", "バースト（2本）：やられ中・投げられ中・ダウン中に吹き飛ばす。ガードできる"],
           ["{SPECIAL}＋ガード", "ゲージガード：押している間ゲージが減る。相手と大きく離れ、削られない"],
           ["ゲージの溜まり方", "攻撃を当てる・受ける・防ぐ・前に出ると溜まる。最大3本。下がり続けると減る"],
         ],

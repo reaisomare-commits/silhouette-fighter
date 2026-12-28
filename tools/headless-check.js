@@ -3615,17 +3615,11 @@ require("../src/core/autobattle.js");
       until(st, () => !d.move, 0);
       assert.ok(f.health === 1000 && Math.abs(f.x - x) <= 2 * S, `押された ${(f.x - x) / S}`);
     }
-    // 立っているとき・ガード中・掴まれているとき・ゲージが足りないときは出ない
+    // 立っているとき・ガード中・ゲージが足りないときは出ない
     const a = make(400);
     run(a.st, 1, U | I | O);
     run(a.st, 3);
     assert.ok(a.f.move !== "burst" && a.f.gauge === 3 * BAR);
-    const t = make(55);
-    run(t.st, 1, U | I);
-    until(t.st, () => t.d.pose === POSE.THROWN);
-    run(t.st, 1, 0, O);
-    run(t.st, 1, 0, U | I | O);
-    assert.ok(t.d.move !== "burst" && t.d.gauge === 3 * BAR);
     const b = make(60, [0, 1.5]);
     run(b.st, 1, O);
     until(b.st, () => b.d.pose === POSE.HIT);
@@ -3678,6 +3672,61 @@ require("../src/core/autobattle.js");
       return SF.game.hashState(st);
     };
     assert.strictEqual(play(), play());
+  }
+  // 投げ：後ろを押しながらなら後ろへ投げる。画面端を背にしていても、相手と位置が入れ替わる
+  for (const [x, gap, dir] of [[500, 55, 1], [830, 60, 1], [30, 55, 1], [500, -55, -1], [130, -60, -1], [930, -55, -1]]) {
+    for (const back of [false, true]) {
+      for (const btn of [U | I, B.THROW]) {
+        const { st, f, d } = make(300);
+        f.x = x * S;
+        d.x = (x + gap) * S;
+        run(st, 2);
+        const away = dir > 0 ? L : R;
+        run(st, 1, btn | (back ? away : 0));
+        until(st, () => d.pose === POSE.LAUNCH);
+        const want = back ? -dir : dir;
+        until(st, () => d.pose === POSE.DOWN);
+        assert.strictEqual(1000 - d.health, moves.throw.damage);
+        assert.strictEqual(Math.sign(d.x - f.x), want, `投げの向き x=${x} dir=${dir} back=${back}`);
+        until(st, () => f.stun === 0 && !f.move);
+        run(st, 1);
+        assert.strictEqual(f.facing, want);
+      }
+      // 投げのあとをキャンセルすれば追撃できる。掴んでいる間に押しておいても、投げきった瞬間に出る。方向を押さなくても届く
+      for (const early of [false, true]) {
+        for (const aim of [false, true]) {
+          const { st, f, d } = make(300);
+          f.x = x * S;
+          d.x = (x + gap) * S;
+          run(st, 2);
+          run(st, 1, U | I | (back ? (dir > 0 ? L : R) : 0));
+          until(st, () => (early ? f.grab && f.grab.timer >= 3 : d.pose === POSE.LAUNCH && st.hitstop === 0));
+          if (!early) run(st, 8);
+          run(st, 1, I | O);
+          until(st, () => st.cancelFreeze > 0);
+          assert.strictEqual(f.gauge, 2.5 * BAR);
+          until(st, () => st.cancelFreeze === 0, aim ? (f.facing === 1 ? R : L) : 0);
+          run(st, 1, I);
+          until(st, () => d.combo >= 2, 0, 0, 25);
+        }
+      }
+    }
+  }
+  // 掴まれている間もバーストできる（後ろへ回されている途中でも）。投げは決まらず、投げようとした側はガードが間に合う
+  for (const back of [0, L]) {
+    for (let t = 1; t <= (back ? 19 : 7); t++) {
+      for (const hold of [0, L]) {
+        const { st, f, d } = make(55, [0, 2]);
+        run(st, 1, U | I | back);
+        until(st, () => f.grab && f.grab.timer === t, back);
+        run(st, 1, back, t % 2 ? U | I | O : B.BURST);
+        assert.ok(d.move === "burst" && d.gauge === 0 && !f.grab, `掴まれて${t}F目にバーストが出ない`);
+        until(st, () => d.moveHit, d.x >= f.x ? hold : hold ? R : 0);
+        assert.strictEqual(f.pose, hold ? POSE.BLOCK : POSE.AIR_HIT);
+        until(st, () => !d.move && d.onGround && d.pose !== POSE.LANDING, 0);
+        assert.strictEqual(d.health, 1000);
+      }
+    }
   }
   // 1つのキーに割り当てた操作：同時押しと同じものが出る
   {
