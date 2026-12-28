@@ -29,6 +29,9 @@
     // 学習AI：反射神経（反応・ガード・対空・連続技・投げ抜け）は「つよい」と同じで、
     // 様子見で何をするかだけを機械学習（src/core/learn.js）の表で決める
     { id: "learn", label: "学習AI", reaction: 10, see: 15, guard: 85, antiAir: 80, combo: 95, commit: 50, tech: 40, superUse: 80, learned: true },
+    // 癖読み：AIモデル（src/core/ai.js・ai-data.js）が戦う。相手の癖（habits.js）を覚えて、戦い方を変える。
+    // モデルのないキャラと、4ボタンでない相手には「つよい」と同じ動きをする
+    { id: "read", label: "癖読み", reaction: 10, see: 15, guard: 85, antiAir: 80, combo: 95, commit: 50, tech: 40, superUse: 80, model: true },
   ];
   const LEARN_LEVEL = LEVELS.findIndex((lv) => lv.learned);
 
@@ -191,10 +194,14 @@
     },
   }; // 相手の様子を何フレーム前まで覚えておくか（反応の速さより長く）
 
-  // opts は学習AIのときだけ使う：brain＝使う頭脳（なければ今の頭脳）、train＝学習するか、explore＝わざと別の行動を試す確率、alpha＝表を直す強さ
+  // opts.table は癖読みのときだけ使う：前の試合までに覚えた、相手の癖の記録（habits.js）
+  // ほかの opts は学習AIのときだけ使う：brain＝使う頭脳（なければ今の頭脳）、train＝学習するか、explore＝わざと別の行動を試す確率、alpha＝表を直す強さ
   function createCpu(level = 1, seed = 1, opts = {}) {
     const learner = LEVELS[level].learned ? SF.learn.createLearner(opts.brain || SF.learn.currentBrain(), opts.train, opts.explore, opts.alpha) : null;
     return {
+      ai: null, // 癖読みのAIモデル（最初のフレームで、キャラに合わせて用意する）
+      seed,
+      table: opts.table || null,
       learner, // 学習AIの記録（学習AIでなければ null）
       level,
       rng: SF.rng.createRng(seed ^ 0x5bd1e995),
@@ -405,6 +412,10 @@
     const lv = LEVELS[cpu.level];
     const me = state.fighters[index];
     const opp = state.fighters[1 - index];
+    if (lv.model && SF.ai && SF.ai.ready(me.charId, opp.charId)) {
+      cpu.ai ||= SF.ai.createAi(SF.ai.modelOf(me.charId), cpu.seed, { table: cpu.table });
+      return SF.ai.input(cpu.ai, state, index);
+    }
     observe(cpu, state, index);
     const o = seen(cpu);
     // 学習AI：ダウンした回数を数える（学ぶ部分が、相手をダウンさせたら得点を足す）

@@ -50,4 +50,12 @@ const watch = (press) => {
 const [calm, hit] = [watch(false), watch(true)];
 const diff = calm.map(([t, a], i) => [t, a.some((v, j) => v !== hit[i][1][j])]).find(([, d]) => d);
 assert.ok(diff && diff[0] >= 21 + AI.SEE && diff[0] <= 21 + AI.SEE + AI.HOLD, `相手の動きが見えるのが早すぎるか遅すぎる ${diff}`);
+// 3. 学習の道具が使う速い計算（forward.js）は、ゲームの中の計算と同じ答えになる
+const quick = require("./forward.js")({ ...model });
+for (let k = 0; k < 20; k++) {
+  const x = Float32Array.from({ length: AI.OBS }, () => (rnd() > 0 ? rnd() : 0));
+  const a = Array.from(AI.forward(model, x, model.acts));
+  const b = quick.run(x);
+  a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-4, `速い計算の答えが違う ${v} ${b[i]}`));
+}
 console.log(`OK: 学習AI（見るもの ${AI.OBS}個・行動 ${AI.N}種類。同じ種なら同じ試合、できる行動だけを選ぶ、相手は${AI.SEE}フレーム遅れて見える）`);

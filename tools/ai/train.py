@@ -3,13 +3,14 @@
 
 使い方: python3 tools/ai/train.py 保存先フォルダ [--char soma] [--opps soma] [--minutes 60] [--init 前のモデル.bin]
         [--exploit 相手のモデル.bin]   … 弱点さがし役：相手を固定して、それに勝つことだけを学ぶ
+        [--league フォルダ]            … tools/ai/league.py から使う。ほかのキャラの今と過去のモデル、弱点さがし役とも戦う
 必要なもの: Node と numpy だけ
 
 学び方（PPO）：
   選んだ行動のあと、見積もりより得をしたらその行動を選びやすく、損をしたら選びにくくする。1回で大きく変えすぎないよう、変わる量に上限をつける。
   得点は「体力の割合の差がどれだけよくなったか」＋「ラウンドに勝てば1、負ければ−1」。先の得点は1フレームごとに GAMMA 倍に小さく見る。
 """
-import argparse, json, os, shutil, subprocess, sys, time
+import argparse, glob, json, os, shutil, subprocess, sys, time
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -68,15 +69,21 @@ class Net:
                 f.write(x.astype(F).tobytes())
         os.replace(path + ".tmp", path)
 
-    def load(self, path):
+    def load(self, path, old=0, new=0):
+        """old<new のときは、old 番目のあとに入力を足したモデルとして読む（足した分は0から始める）"""
         raw = open(path, "rb").read()
         n = np.frombuffer(raw, np.int32, 1)[0]
-        assert list(np.frombuffer(raw, np.int32, n, 4)) == list(self.sizes), "モデルの大きさが違う"
+        have = list(np.frombuffer(raw, np.int32, n, 4))
+        grow = new - old if have[0] == self.sizes[0] - (new - old) else 0
+        assert have[1:] == list(self.sizes)[1:] and have[0] == self.sizes[0] - grow, "モデルの大きさが違う"
         flat = np.frombuffer(raw, F, offset=4 + 4 * n)
         at = 0
         for i, x in enumerate(self.p):
-            self.p[i] = flat[at : at + x.size].reshape(x.shape).copy()
-            at += x.size
+            shape = (x.shape[0] - grow, x.shape[1]) if i == 0 else x.shape
+            size = int(np.prod(shape))
+            w = flat[at : at + size].reshape(shape)
+            self.p[i] = np.concatenate([w[:old], np.zeros((grow, x.shape[1]), F), w[old:]]) if i == 0 and grow else w.copy()
+            at += size
 
 
 class Workers:
@@ -112,6 +119,30 @@ def read(path, n, S):
     return out
 
 
+def league_opponents(a, rng, rate, opps):
+    """リーグの相手：今のモデル45%・過去のモデル15%・自分を狙った弱点さがし役30%・つよい8%・ふつう2%。苦手な相手ほど多く選ぶ"""
+    who = []
+    L = os.path.abspath(a.league)
+    for c in opps:
+        if c == a.char:
+            who.append(dict(name="self", w=0.45 / len(opps), kind="self", char=c))
+        else:
+            who.append(dict(name=f"now:{c}", w=0.45 / len(opps), kind="model", char=c, model=f"{L}/{c}/model.bin"))
+        who.append(dict(name=f"hard:{c}", w=0.08 / len(opps), kind="cpu", char=c, level=2))
+        who.append(dict(name=f"normal:{c}", w=0.02 / len(opps), kind="cpu", char=c, level=1))
+    past = [("past", f, f.split("/")[-2]) for c in opps for f in glob.glob(f"{L}/{c}/past-*.bin")]
+    exp = [("exp", f, os.path.basename(f).split("-")[0]) for f in glob.glob(f"{L}/exp/*-vs-{a.char}-*.bin")]
+    for group, share in ((past, 0.15), (exp, 0.3)):
+        if not group:
+            continue
+        hard = np.array([(1 - rate.get(f"{k}:{c}|{f}", 0.3)) ** 2 + 0.02 for k, f, c in group])
+        pick = rng.choice(len(group), size=min(5, len(group)), replace=False, p=hard / hard.sum())
+        for i in pick:
+            k, f, c = group[i]
+            who.append(dict(name=f"{k}:{c}|{f}", w=share / len(pick), kind="model", char=c, model=f))
+    return who
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dir")
@@ -127,25 +158,41 @@ def main():
     ap.add_argument("--gamma", type=float, default=0.997)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--league")
+    ap.add_argument("--habits", help="癖読みAIを育てる：キャラ/model.bin が入ったフォルダ。癖をつけたそのモデルと、同じ人のまま何ラウンドも戦う")
+    ap.add_argument("--style", default="1,1", help="与えたダメージと受けたダメージの重み。1.5,0.6 なら攻め重視")
+    ap.add_argument("--stall", type=float, default=0, help="時間切れを両者のマイナスにする大きさ。学習の6割までに0へ下げる")
+    ap.add_argument("--macro", type=float, default=0, help="学習の始めに、連続技とセットプレイを選びやすくしておく度合い")
+    ap.add_argument("--spread", help="行動の選び方の広さ（エントロピー）の目標。始め,終わり。早くから同じ動きに固まるのを防ぐ。指定すると --ent は自動で変わる")
     ap.add_argument("--iters", type=int, default=10**9)
     a = ap.parse_args()
     S = json.loads(subprocess.check_output(["node", os.path.join(HERE, "rollout.js"), "--sizes"]))
     N = S["n"]
+    base_obs = S["obs"]
+    if a.habits:
+        S["obs"] += S["habits"]  # 癖の記録も見る
     MASK = slice(S["base"], S["base"] + N)
     rng = np.random.default_rng(a.seed)
     os.makedirs(a.dir, exist_ok=True)
     pi = Net([S["obs"], a.hidden, a.hidden, N], rng)
     vf = Net([S["obs"] + S["tru"], 2 * a.hidden, a.hidden, 1], rng, 1.0)
+    for i, name in enumerate(S["actions"]):
+        if name.startswith("combo") or name.startswith("set_"):
+            pi.p[-1][i] = a.macro
     if a.init:
-        pi.load(a.init)
+        pi.load(a.init, base_obs, S["obs"])
         if os.path.exists(a.init.replace(".bin", ".v")):
-            vf.load(a.init.replace(".bin", ".v"))
+            vf.load(a.init.replace(".bin", ".v"), base_obs, S["obs"])
     cur = os.path.join(a.dir, "model.bin")
     pi.save(cur)
+    while a.league and not all(os.path.exists(f"{a.league}/{c}/model.bin") for c in a.opps.split(",")):
+        time.sleep(0.5)  # 同時に始めたほかのキャラが、最初のモデルを書くのを待つ
     W = Workers(a.workers)
     tmp = f"/dev/shm/sfai-{os.getpid()}"
     os.makedirs(tmp, exist_ok=True)
     pool = []
+    auto_ent, last_ent = a.ent, None
+    rate = {}  # 相手ごとの勝率（苦手な相手と多く戦うため）
     opps = a.opps.split(",")
     t0 = time.time()
     total = 0
@@ -157,7 +204,16 @@ def main():
             prog = min(1.0, (time.time() - t0) / (a.minutes * 60))
             # 戦う相手：今の自分・過去の自分・つよい・ふつう
             who = []
-            if a.exploit:
+            if a.habits:
+                who = []
+                for c in opps:
+                    f = f"{os.path.abspath(a.habits)}/{c}/model.bin"
+                    who.append(dict(name=f"habit:{c}", w=0.7 / len(opps), kind="habit", char=c, model=f))
+                    who.append(dict(name=f"model:{c}", w=0.2 / len(opps), kind="model", char=c, model=f))
+                    who.append(dict(name=f"hard:{c}", w=0.1 / len(opps), kind="cpu", char=c, level=2))
+            elif a.league:
+                who = league_opponents(a, rng, rate, opps)
+            elif a.exploit:
                 who.append(dict(name="target", w=1, kind="model", char=opps[0], model=os.path.abspath(a.exploit)))
             else:
                 for c in opps:
@@ -167,7 +223,9 @@ def main():
                     who.append(dict(name=f"normal:{c}", w=0.05, kind="cpu", char=c, level=1))
                 for m in rng.permutation(len(pool))[:6]:
                     who.append(dict(name="past", w=0.3 / min(6, len(pool)), kind="model", char=a.char, model=pool[m]))
-            jobs = [dict(type="play", char=a.char, model=cur, samples=a.samples // a.workers, seed=int(rng.integers(1 << 30)), out=f"{tmp}/{k}.bin", opponents=who) for k in range(a.workers)]
+            hit, hurt = map(float, a.style.split(","))
+            style = dict(hit=hit, hurt=hurt, stall=a.stall * max(0.0, 1 - prog / 0.6))
+            jobs = [dict(type="play", style=style, rounds=12 if a.habits else 0, char=a.char, model=cur, samples=a.samples // a.workers, seed=int(rng.integers(1 << 30)), out=f"{tmp}/{k}.bin", opponents=who) for k in range(a.workers)]
             t1 = time.time()
             res = W.run(jobs)
             t2 = time.time()
@@ -192,7 +250,14 @@ def main():
             ret = adv + val
             nadv = (adv - adv.mean()) / (adv.std() + 1e-6)
             lr = a.lr * (1 - 0.8 * prog)
-            ent_c = a.ent * (1 - 0.75 * prog)
+            if a.spread:
+                hi, lo = map(float, a.spread.split(","))
+                goal = hi + (lo - hi) * max(0.0, (prog - 0.25) / 0.75)
+                if last_ent is not None:
+                    auto_ent = min(0.08, max(0.002, auto_ent * float(np.exp(np.clip((goal - last_ent) * 0.6, -0.15, 0.15)))))
+                ent_c = auto_ent
+            else:
+                ent_c = a.ent * (1 - 0.75 * prog)
             kls, ents, vls = [], [], []
             for ep in range(3):
                 order = rng.permutation(n)
@@ -227,6 +292,7 @@ def main():
                     vls.append(float((e * e).mean()))
                 if np.mean(kls[-8:]) > 0.03:
                     break
+            last_ent = float(np.mean(ents))
             pi.save(cur)
             t3 = time.time()
             st = {}
@@ -235,7 +301,20 @@ def main():
                     q = st.setdefault(k, dict(n=0, win=0, frames=0, time=0))
                     for f in q:
                         q[f] += v[f]
-            line = dict(it=it, min=round((time.time() - t0) / 60, 2), total=total, play=round(t2 - t1, 1), learn=round(t3 - t2, 1), fps=int(sum(r["frames"] for r in res) / (t2 - t1)), kl=round(np.mean(kls), 4), ent=round(np.mean(ents), 3), var=round(1 - float(np.var(ret - val)) / float(np.var(ret)), 3), win={k: [round(v["win"] / v["n"], 2), v["n"]] for k, v in st.items() if k != "self"}, sec=round(sum(v["frames"] for v in st.values()) / 60 / sum(v["n"] for v in st.values()), 1))
+            for k, v in st.items():
+                if v["n"]:
+                    w = min(0.5, v["n"] / 40)
+                    rate[k] = rate.get(k, 0.5) * (1 - w) + w * v["win"] / v["n"]
+            if a.league:  # 記録は種類ごとにまとめる
+                q = {}
+                for k, v in st.items():
+                    x = q.setdefault(k.split("|")[0], dict(n=0, win=0, frames=0, time=0))
+                    for f in x:
+                        x[f] += v[f]
+                st = q
+            line = dict(it=it, min=round((time.time() - t0) / 60, 2), total=total, play=round(t2 - t1, 1), learn=round(t3 - t2, 1), fps=int(sum(r["frames"] for r in res) / (t2 - t1)), kl=round(np.mean(kls), 4), entc=round(ent_c, 4), ent=round(np.mean(ents), 3), var=round(1 - float(np.var(ret - val)) / float(np.var(ret)), 3), win={k: [round(v["win"] / v["n"], 2), v["n"]] for k, v in st.items() if k != "self"}, sec=round(sum(v["frames"] for v in st.values()) / 60 / sum(v["n"] for v in st.values()), 1), late=round(sum(v["time"] for v in st.values()) / sum(v["n"] for v in st.values()), 2), use={S["actions"][i]: round(sum(r["uses"][i] for r in res) / n, 4) for i in range(N) if S["actions"][i].startswith(("combo", "set_"))})
+            if a.habits:
+                line["round"] = {k: round(sum(r["byRound"].get(k, [0, 0])[1] for r in res) / max(1, sum(r["byRound"].get(k, [0, 0])[0] for r in res)), 2) for k in "123456789"}
             log.write(json.dumps(line) + "\n")
             log.flush()
             if it % 10 == 1:

@@ -1,0 +1,30 @@
+// 学習したモデルを、ゲームに入れるファイル（src/core/ai-data.js）にする。数字を16ビットの整数にして小さくする。
+// 使い方: node tools/ai/pack.js soma=モデル.bin [gou4=モデル.bin …]
+const fs = require("node:fs");
+const path = require("node:path");
+const { writeCharData } = require("../data-file.js");
+require("./rollout.js");
+const AI = globalThis.SF.ai;
+for (const arg of process.argv.slice(2)) {
+  const [char, file] = arg.split("=");
+  const buf = fs.readFileSync(file);
+  const n = buf.readInt32LE(0);
+  const sizes = Array.from({ length: n }, (_, i) => buf.readInt32LE(4 + i * 4));
+  if (sizes[0] !== AI.OBS + AI.HABITS || sizes[n - 1] !== AI.N) throw new Error(`癖読みAIのモデルではない（入力 ${sizes[0]}）`);
+  let at = 4 + n * 4;
+  const scale = [];
+  const parts = [];
+  for (let l = 0; l + 1 < n; l++)
+    for (const count of [sizes[l] * sizes[l + 1], sizes[l + 1]]) {
+      const v = Array.from({ length: count }, (_, i) => buf.readFloatLE(at + i * 4));
+      at += count * 4;
+      const s = Math.max(1e-9, v.reduce((m, x) => Math.max(m, Math.abs(x)), 0)) / 32767;
+      scale.push(Number(s.toPrecision(8)));
+      const out = Buffer.alloc(count * 2);
+      v.forEach((x, i) => out.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(x / s))), i * 2));
+      parts.push(out);
+    }
+  const data = Buffer.concat(parts).toString("base64");
+  const size = writeCharData(path.join(__dirname, "../../src/core/ai-data.js"), "癖読みAIのモデル（tools/ai/pack.js が作る。手で直さない）。学習のしかたは tools/ai/train.py", "aiData", char, { version: AI.VERSION, sizes, scale, data });
+  console.log(`${char}: 保存しました（全部で ${Math.round(size / 1024)}KB）`);
+}

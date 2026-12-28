@@ -7,6 +7,7 @@
 //   2. 選ぶ（decide）：小さなAIモデル（全結合2層）が、今できる行動それぞれの確率を出し、その割合で1つ選ぶ。
 //      いつも同じ行動ではなく割合で選ぶので、読まれにくい混ぜ方をそのまま学べる
 //   3. 動かす：選んだ行動を数フレームのキー入力にする。連続技とセットプレイは、道具が見つけたもの（cpu-play.js）を1つの行動として使う
+// 癖読みAI：モデルの入力が HABITS 個だけ多いときは、相手の癖の記録（habits.js）も見て選ぶ。
 // 学習は tools/ai/train.py（モデルを直す）と tools/ai/rollout.js（試合をして記録する）。
 (function (root) {
   const SF = (root.SF = root.SF || {});
@@ -18,7 +19,7 @@
   const { POSE, PHASE } = G;
   const S = C.SCALE;
 
-  const VERSION = 1; // 見るもの・行動の並びを変えたら上げる（古いモデルは使えない）
+  const VERSION = 2; // 見るもの・行動の並びを変えたら上げる（古いモデルは使えない）
   const SEE = 10; // 相手の位置と姿勢が、何フレーム遅れて見えるか
   const SEE_MOVE = 15; // 相手の技の種類が、何フレームたつとわかるか
   const HOLD = 4; // 何フレームごとに考えるか
@@ -48,7 +49,8 @@
   add("burst", "バースト");
   add("combo", "連続技（ゲージなし）");
   add("comboGauge", "連続技（ゲージあり）");
-  add("setplay", "セットプレイ");
+  const SET_KINDS = { strike: "打撃を重ねる", low: "下段を重ねる", over: "中段を重ねる", throw: "投げを重ねる", jump: "飛び込みを重ねる", bait: "様子見" };
+  for (const k in SET_KINDS) add(`set_${k}`, `セットプレイ：${SET_KINDS[k]}`, { set: k });
   const N = ACTIONS.length;
   const A = Object.fromEntries(ACTIONS.map((a, i) => [a.id, i]));
 
@@ -56,9 +58,9 @@
   Object.assign(SF.cpuPlay.SKILL, {
     aiCombo: { routes: { good: 100 }, gauge: 0, go: 100, setplay: 0, sharp: 100, slip: 0, shadow: 0 },
     aiGauge: { routes: { good: 100 }, gauge: 100, go: 100, setplay: 0, sharp: 100, slip: 0, shadow: 0 },
-    aiSetplay: { routes: { good: 100 }, gauge: 50, go: 100, setplay: 100, sharp: 100, slip: 0, shadow: 0 },
   });
-  const LV = Object.fromEntries(["aiCombo", "aiGauge", "aiSetplay"].map((id) => [id, { id, see: SEE_MOVE, combo: 100, commit: 50 }]));
+  for (const k in SET_KINDS) SF.cpuPlay.SKILL[`aiSet_${k}`] = { routes: { good: 100 }, gauge: 50, go: 100, setplay: 100, sharp: 100, slip: 0, shadow: 0, kind: k };
+  const LV = Object.fromEntries(["aiCombo", "aiGauge", ...Object.keys(SET_KINDS).map((k) => `aiSet_${k}`)].map((id) => [id, { id, see: SEE_MOVE, combo: 100, commit: 50 }]));
 
   // ---- 見る ----
   const HURT = new Set([POSE.HIT, POSE.LAUNCH, POSE.AIR_HIT]);
@@ -100,7 +102,7 @@
   }
   const snap = (f) => ({ x: f.x / S, y: (C.GROUND_Y - f.y / S) / 150, vx: f.vx / S / 5, vy: f.vy / S / 10, pose: f.pose, onGround: f.onGround, stun: f.stun, down: f.downTimer, move: f.move, moveFrame: f.moveFrame, moveHit: f.moveHit, combo: f.combo });
 
-  const BASE = 25; // 2人の様子のほかの数字
+  const BASE = 30; // 2人の様子のほかの数字
   const OBS = BASE + SELF * 2 + N * 2; // モデルに渡す数字の数（最後は、できる行動と、前に選んだ行動）
   const TRUE = SELF + 3; // 学習のときだけ使う、相手の本当の今の様子（得点の見積もりを正確にするため。戦うときは使わない）
 
@@ -109,8 +111,8 @@
     const me = state.fighters[index];
     const opp = state.fighters[1 - index];
     const h = ai.history;
-    const seen = h[Math.max(0, h.length - 1 - SEE)];
-    const seenMove = h[Math.max(0, h.length - 1 - SEE_MOVE)];
+    const seen = h[Math.max(0, h.length - 1 - ai.see)];
+    const seenMove = h[Math.max(0, h.length - 1 - ai.seeMove)];
     const mx = me.x / S;
     const dir = seen.x >= mx ? 1 : -1; // 相手のいる方を前とする
     const mine = snap(me);
@@ -136,13 +138,19 @@
     let near = null;
     let own = null;
     for (const p of state.projectiles) {
-      if (p.owner === index) own = p;
+      if (p.trap) {
+        // 地面の罠（呪縛陣）：相手のものは自分から、自分のものは相手から、どれだけ離れているか
+        const at = p.owner === index ? 27 : 25;
+        out[at] = 1;
+        out[at + 1] = ((p.x / S - (p.owner === index ? seen.x : mx)) * dir) / 300;
+      } else if (p.owner === index) own = p;
       else if (!near || Math.abs(p.x - me.x) < Math.abs(near.x - me.x)) near = p;
     }
     if (near) {
       out[17] = 1;
       out[18] = ((near.x / S - mx) * dir) / 300;
       out[19] = ((near.vx || 0) / S) * dir / 8;
+      out[29] = (C.GROUND_Y - near.y / S) / 150;
     }
     if (own) out[20] = 0.5 + Math.abs(own.x / S - mx) / 600;
     out[21] = ai.touchAt >= 0 ? Math.max(0, 1 - (state.frame - ai.touchAt) / 40) : 0; // 自分の技が触れてからの時間
@@ -152,6 +160,7 @@
     writeFighter(out, BASE + SELF, seen, seenMove, opp.charId, dir);
     for (let i = 0; i < N; i++) out[BASE + SELF * 2 + i] = ai.mask[i];
     out[BASE + SELF * 2 + N + ai.last] = 1;
+    if (ai.watch) SF.habits.features(ai.watch.table, out, OBS);
   }
   function observeTrue(state, index, out) {
     out.fill(0);
@@ -192,7 +201,7 @@
       for (let i = A.nLight; i <= A.sbHeavy; i++) mask[i] = 1;
       if (bars >= 1) on("super1");
       if (bars >= 3) on("super3");
-      if (G.isFree(me) && me.landingTimer === 0 && (opp.pose === POSE.DOWN || (ai.touch && state.frame - ai.touch.frame >= SEE_MOVE && state.frame - ai.touch.frame <= 60))) on("setplay");
+      if (G.isFree(me) && me.landingTimer === 0 && (opp.pose === POSE.DOWN || (ai.touch && state.frame - ai.touch.frame >= SEE_MOVE && state.frame - ai.touch.frame <= 60))) for (const k in SET_KINDS) mask[A[`set_${k}`]] = 1;
     } else if (!me.onGround && G.isFree(me)) {
       on("guard");
       if (!me.airAttackUsed) on("nLight", "nMedium", "nHeavy");
@@ -213,6 +222,8 @@
       if (bars >= 0.5) on("comboGauge");
     }
     if ((me.move || me.pose === POSE.THROW || !me.onGround) && G.canCancel(me)) on("x", "xf", "xb", "xu");
+    const { ban } = ai.cpu.play;
+    if (ban) for (let i = 1; i < N; i++) if (ban.has(ACTIONS[i].id)) mask[i] = 0;
     for (let i = 1; i < N; i++) if (mask[i]) return true;
     return false;
   }
@@ -252,16 +263,46 @@
     return { sizes, w, b, acts: w.map((_, l) => new Float32Array(sizes[l + 1])) };
   }
 
+  // ゲームに入っているモデル（ai-data.js）。数字は16ビットの整数にして小さくしてある
+  const models = {};
+  function modelOf(charId) {
+    if (models[charId]) return models[charId];
+    const { sizes, scale, data } = SF.aiData[charId];
+    const raw = atob(data);
+    let count = 0;
+    for (let l = 0; l + 1 < sizes.length; l++) count += (sizes[l] + 1) * sizes[l + 1];
+    const flat = new Float32Array(count);
+    let at = 0;
+    for (let l = 0; l + 1 < sizes.length; l++) {
+      const parts = [sizes[l] * sizes[l + 1], sizes[l + 1]]; // かける数と足す数で、元の大きさにもどす割合が違う
+      parts.forEach((n, k) => {
+        for (let i = 0; i < n; i++, at++) flat[at] = (((raw.charCodeAt(at * 2) | (raw.charCodeAt(at * 2 + 1) << 8)) << 16) >> 16) * scale[l * 2 + k];
+      });
+    }
+    return (models[charId] = modelFrom(sizes, flat));
+  }
+  // その組み合わせで、モデルを使って戦えるか
+  const ready = (charId, oppId) => !!SF.aiData && !!SF.aiData[charId] && SF.aiData[charId].version === VERSION && OPPONENTS.includes(oppId);
+
   // ---- 動かす ----
-  function createAi(model, seed = 1) {
+  // opts.table＝前の試合から続けて使う癖の記録、opts.see＝相手の動きが見えるまでの遅れ（つよいCPUより遅い人のまねをさせるとき）、
+  // opts.bias＝場面ごとに、どの動きをどれだけ選びやすくするか（癖のある人のまね。学習のときだけ使う）
+  // opts.ban＝使わせない行動の id（技の価値を調べるとき。連続技とセットプレイも、その技を含むものは使わない）
+  function createAi(model, seed = 1, opts = {}) {
     const cpu = SF.cpu.createCpu(2, seed); // 連続技とセットプレイの進み具合を入れておく入れ物
+    cpu.play.ban = opts.ban && opts.ban.length ? new Set(opts.ban) : null;
     return {
       model,
       rng: SF.rng.createRng(seed ^ 0x2f6e2b1),
       cpu,
       history: [],
+      see: opts.see || SEE,
+      seeMove: (opts.see || SEE) + SEE_MOVE - SEE,
+      watch: model.sizes[0] > OBS ? SF.habits.createWatch(opts.table) : null, // 相手の癖の見張り
+      bias: opts.bias || null,
+      self: opts.bias ? SF.habits.createWatch() : null, // 自分が今どの場面にいるか（癖のある人のまね用）
       mask: new Float32Array(N),
-      obs: new Float32Array(OBS),
+      obs: new Float32Array(model.sizes[0]),
       last: 0, // 前に選んだ行動
       action: 0,
       t: 0, // その行動を始めてから何フレームか
@@ -284,12 +325,22 @@
     ai.last = ai.action = ai.t = ai.len = 0;
     ai.lv = ai.touch = ai.lastMove = null;
     ai.touchAt = ai.touchKey = -1;
-    ai.cpu.play = SF.cpuPlay.create();
+    ai.cpu.play = Object.assign(SF.cpuPlay.create(), { ban: ai.cpu.play.ban });
   }
+
+  // 行動が、癖の記録（habits.js の DEEDS）のどれにあたるか
+  const DEED_OF = ACTIONS.map(({ id, act }) => {
+    const name = /^(wait|guard|gaugeGuard)$/.test(id) ? "stand" : /Low$/.test(id) && !act ? "crouch" : /^(forward|dash)$/.test(id) ? "forward" : /^jump/.test(id) ? "jump" : /^[nc](Light|Medium|Heavy)$/.test(id) ? "normal" : /^throw/.test(id) ? "throw" : /^s/.test(id) && act ? "special" : id === "backdash" ? "back" : "";
+    return SF.habits.DEEDS.findIndex((d) => d.id === name);
+  });
 
   // できる行動の中から、モデルの確率で1つ選ぶ
   function choose(ai) {
-    const y = forward(ai.model, ai.obs, ai.model.acts);
+    const y = ai.model.run ? ai.model.run(ai.obs) : forward(ai.model, ai.obs, ai.model.acts); // run＝学習の道具が使う速い計算
+    if (ai.bias && ai.self.now >= 0) {
+      const add = ai.bias[ai.self.now];
+      for (let i = 0; i < N; i++) if (DEED_OF[i] >= 0) y[i] += add[DEED_OF[i]];
+    }
     let max = -Infinity;
     for (let i = 0; i < N; i++) if (ai.mask[i] && y[i] > max) max = y[i];
     let sum = 0;
@@ -333,12 +384,15 @@
   function input(ai, state, index) {
     if (state.round.phase !== PHASE.FIGHT) {
       reset(ai);
+      for (const w of [ai.watch, ai.self]) if (w) SF.habits.resetWatch(w);
       return 0;
     }
     const me = state.fighters[index];
     const opp = state.fighters[1 - index];
+    if (ai.watch) SF.habits.watch(ai.watch, state, 1 - index);
+    if (ai.self) SF.habits.watch(ai.self, state, index);
     ai.history.push(snap(opp));
-    if (ai.history.length > SEE_MOVE + 1) ai.history.shift();
+    if (ai.history.length > ai.seeMove + 1) ai.history.shift();
     if (me.move && (me.move !== ai.lastMove || me.moveFrame < ai.lastFrame)) ai.moveId += 1;
     ai.lastMove = me.move;
     ai.lastFrame = me.moveFrame;
@@ -389,8 +443,8 @@
         const v = SF.cpuPlay.step(cpu, state, index, ai.lv);
         if (v !== null) return v;
         ai.lv = null;
-      } else if (id === "setplay") {
-        ai.lv = LV.aiSetplay;
+      } else if (ACTIONS[A[id]].set) {
+        ai.lv = LV[`aiSet_${ACTIONS[A[id]].set}`];
         p.down = null;
         p.touch = ai.touch;
         ai.touch = null;
@@ -404,5 +458,5 @@
     return keys(ACTIONS[ai.action].id, ai.t++, ai.dir);
   }
 
-  SF.ai = { VERSION, ACTIONS, N, OBS, TRUE, SEE, SEE_MOVE, HOLD, createAi, reset, input, modelFrom, forward, observeTrue };
+  SF.ai = { VERSION, ACTIONS, SET_KINDS, OPPONENTS, N, OBS, HABITS: SF.habits.SIZE, DEED_OF, TRUE, SEE, SEE_MOVE, HOLD, modelOf, ready, createAi, reset, input, modelFrom, forward, observeTrue };
 })(globalThis);

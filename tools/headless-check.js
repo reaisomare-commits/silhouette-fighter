@@ -3269,10 +3269,18 @@ require("../src/core/autobattle.js");
   play(tech, 60, once(B.LIGHT | B.MEDIUM), (i, st) => (st.fighters[1].pose === POSE.THROWN && st.frame % 2 ? throwButtons("soma") : 0));
   assert.strictEqual(tech.fighters[1].health, CH4.soma.health, "弱＋中で投げ抜けできない");
 
-  // メニュー：選べるのはソウマだけで、学習AIは出ない
+  // メニュー：選べるのはソウマだけで、強さは よわい・ふつう・つよい・癖読み（前の学習AIは出ない）
   const menu = SF.menu.createMenu(true);
   assert.deepStrictEqual(SF.menu.charIds(menu), ["soma"]);
-  assert.ok(SF.menu.levels().length === 3 && SF.menu.partners().every((x) => !/学習/.test(x.label)), "学習AIが選べてしまう");
+  assert.deepStrictEqual(SF.menu.levels().map((lv) => lv.id), ["easy", "normal", "hard", "read"]);
+  menu.modeCursor = 0;
+  menu.screen = SF.menu.SCREEN.SELECT;
+  menu.cursor = SF.menu.rows(menu).findIndex((x) => x.kind === "level");
+  for (let i = 0; i < 5; i++) SF.menu.press(menu, "right");
+  assert.strictEqual(SF.cpu.LEVELS[SF.menu.matchConfig(menu).levels[1]].id, "read", "癖読みを選べない");
+  SF.menu.press(menu, "left");
+  assert.strictEqual(SF.cpu.LEVELS[SF.menu.matchConfig(menu).levels[1]].id, "hard");
+  assert.ok(SF.menu.partners().every((x) => !/学習/.test(x.label)), "学習AIが選べてしまう");
 
   // CPU同士：強い方が勝ち越し、試合が終わり、通常技と必殺技がひととおり使われる
   const used = new Set();
@@ -4059,6 +4067,61 @@ require("../src/core/autobattle.js");
   }
   assert.ok(wins[1] >= 5, `つよい 対 ふつう ${wins}`);
   console.log(`OK: セットプレイ探しと、CPUの連続技（${routes}通り）・セットプレイ（${plans}通り）。5ヒット以上は1分に よわい${easy.long.toFixed(1)}回・つよい${hard.long.toFixed(1)}回、セットプレイは ${easy.set.toFixed(1)}回・${hard.set.toFixed(1)}回`);
+}
+
+// 癖読み（src/core/habits.js・ai.js・ai-data.js）
+{
+  for (const f of ["habits", "ai", "ai-data"]) require(`../src/core/${f}.js`);
+  const H = SF.habits;
+  const READ = SF.cpu.LEVELS.findIndex((lv) => lv.id === "read");
+  // 起き上がりに必ず跳ぶ相手の癖を覚える。その場では使えず、20フレームあとに数えられる
+  const st = SF.game.createGame(1, ["soma", "soma"], { intro: false, training: true });
+  const w = H.createWatch();
+  const [wake, jump] = [H.SCENES.findIndex((x) => x.id === "wake"), H.DEEDS.findIndex((x) => x.id === "jump")];
+  for (let n = 0; n < 40; n++) {
+    Object.assign(st.fighters[1], { pose: SF.game.POSE.DOWN, downTimer: 10, downFrame: 1 });
+    let left = 0;
+    for (let i = 0; i < 90; i++) {
+      const down = st.fighters[1].pose === SF.game.POSE.DOWN;
+      SF.game.step(st, [0, !down && st.fighters[1].onGround && !left ? ((left = 1), SF.input.BUTTON.JUMP) : 0]);
+      H.watch(w, st, 1);
+      if (n === 0 && left === 1 && !st.fighters[1].onGround) {
+        assert.strictEqual(w.table[wake][jump], 0, "今している動きが、先に記録からわかってしまう");
+        left = 2;
+      }
+    }
+  }
+  const row = w.table[wake];
+  assert.ok(row[jump] > 15 && row[jump] === row.reduce((a, b) => a + b, 0) && row[jump] <= 31, `起き上がりの記録 ${row}`);
+  assert.deepStrictEqual([H.strongest(w.table, 1)[0].scene, H.strongest(w.table, 1)[0].deed], ["起き上がり", "跳ぶ"]);
+  assert.ok(H.isTable(JSON.parse(JSON.stringify(w.table))) && !H.isTable([[1]]) && !H.isTable(null), "保存した記録の確認");
+  const out = new Float32Array(H.SIZE);
+  H.features(w.table, out, 0);
+  assert.ok(out[jump] > 0.8 && out.every((v) => v >= 0 && v <= 1), "AIに見せる数字");
+
+  // 強さ「癖読み」：同じ種なら同じ試合で、渡した記録に書き足していき、「つよい」に勝ち越す
+  const run = (seed, side) => {
+    const g = SF.game.createGame(seed, ["soma", "soma"]);
+    const table = H.createTable();
+    const c = [0, 1].map((k) => (k === side ? SF.cpu.createCpu(READ, seed * 2, { table }) : SF.cpu.createCpu(2, seed * 2 + 1)));
+    for (let i = 0; i < 40000 && g.round.phase !== "matchEnd"; i++) SF.game.step(g, c.map((x, k) => SF.cpu.input(x, g, k)));
+    return { win: g.round.matchWinner === side, hash: SF.game.hashState(g), seen: table.flat().reduce((a, b) => a + b, 0) };
+  };
+  const first = run(1, 0);
+  assert.strictEqual(run(1, 0).hash, first.hash);
+  assert.ok(first.seen >= 10, `記録した回数 ${first.seen}`);
+  let wins = 0;
+  for (let s = 1; s <= 10; s++) wins += run(s, s % 2).win ? 1 : 0;
+  assert.ok(wins >= 7, `癖読み 対 つよい ${wins}/10`);
+  // モデルのないキャラは「つよい」と同じ動きで戦う
+  const old = [2, READ].map((lv) => {
+    const g = SF.game.createGame(5, ["kagetsu", "rin"]);
+    const c = [SF.cpu.createCpu(lv, 1), SF.cpu.createCpu(1, 2)];
+    for (let i = 0; i < 1500; i++) SF.game.step(g, c.map((x, k) => SF.cpu.input(x, g, k)));
+    return SF.game.hashState(g);
+  });
+  assert.strictEqual(old[0], old[1]);
+  console.log(`OK: 癖読み（場面${H.SCENES.length}つの癖を数える・AIモデルで戦う・つよいに ${wins}勝${10 - wins}敗）`);
 }
 
 // 2. 速さ：60秒の試合を100回ぶん、画面なしで進める

@@ -80,6 +80,28 @@
   const pauseItems = () => ["つづける", `BGM：${sound.levelLabel("bgm")}`, `効果音：${sound.levelLabel("sfx")}`, "資料を見る", "キャラ選択にもどる", "タイトルにもどる"];
   const END_ITEMS = ["もう一度", "キャラ選択にもどる", "タイトルにもどる"];
 
+  // ---- 癖読みが覚えた、プレイヤーの癖。使ったキャラごとに、このブラウザ（localStorage）に保存する ----
+  const HABIT_STORE = "silhouette-fighter-habits";
+  let habits = {};
+  try {
+    habits = JSON.parse(root.localStorage.getItem(HABIT_STORE) || "{}") || {};
+  } catch (e) {
+    habits = {};
+  }
+  const habitTable = (charId) => (habits[charId] = SF.habits.isTable(habits[charId]) ? habits[charId] : SF.habits.createTable());
+  // 試合が終わったら保存して、いちばんはっきりした癖を知らせる
+  function saveHabits() {
+    const i = cpus.findIndex((c) => c && c.ai);
+    if (i < 0 || cpus[1 - i]) return; // プレイヤーと戦ったときだけ
+    try {
+      root.localStorage.setItem(HABIT_STORE, JSON.stringify(habits));
+    } catch (e) {
+      // 保存できなくても、開いている間は覚えている
+    }
+    const [h] = SF.habits.strongest(cpus[i].table, 1);
+    if (h) toast = { text: `読まれている癖：${h.scene}に「${h.deed}」${Math.round(h.rate * 100)}%`, life: 420 };
+  }
+
   let matchCount = 0;
   let counted = false; // この試合を学習AIの「学んだ試合数」に数えたか
   // 学習AIが出ている試合か。学習AIは、出ている試合（対戦・観戦・トレーニング）すべてから学ぶ
@@ -107,7 +129,8 @@
           alpha: SF.learnTrain.PLAYER_ALPHA,
         });
       }
-      return SF.cpu.createCpu(lv, seed + matchCount * 2 + i);
+      const human = SF.cpu.LEVELS[lv].model && (config.mode === "pvc" || config.mode === "training");
+      return SF.cpu.createCpu(lv, seed + matchCount * 2 + i, human ? { table: habitTable(config.chars[1 - i]) } : {});
     });
     counted = false;
     overlay = null;
@@ -354,6 +377,7 @@
         SF.learnPage.playerBrain().played += 1;
         SF.learnPage.savePlayerBrain();
       }
+      if (endTimer === 0) saveHabits();
       endTimer += 1;
       if (endTimer >= END_MENU_DELAY && !overlay) overlay = { kind: "end", items: END_ITEMS, cursor: 0 };
     } else endTimer = 0;
