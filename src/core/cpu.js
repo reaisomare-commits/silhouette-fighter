@@ -75,7 +75,8 @@
     },
   };
   // 連続技の締めに使う必殺技の選びやすさ：運ぶ・入れ替わる（画面端を背負っているときは入れ替わりを選ぶ）
-  const ENDERS = { rushMedium: 70, rushHeavy: 20, riseHeavy: 10 };
+  // riseHeavy は浮かせて空中コンボへ
+  const ENDERS = { rushMedium: 45, rushHeavy: 15, riseHeavy: 40 };
   // ガードされても続ける連続技（隙の少ないキャンセル）。カゲツの大振り斬り → 飛刃
   const BLOCK_COMBOS = {
     soma: { standMedium: ["shotLight"], crouchMedium: ["rushLight"] },
@@ -87,8 +88,8 @@
   const PLANS = {
     soma: {
       near: { light: 25, crouchLight: 20, throw: 20, crouchMedium: 8, feintHeavy: 4, feintLight: 3, crouchHeavy: 2, back: 10, wait: 12 },
-      mid: { medium: 16, crouchMedium: 18, heavy: 12, rushLight: 10, rushHeavy: 2, feintHeavy: 5, feintLight: 4, crouchHeavy: 4, forward: 16, shotMedium: 4, jump: 9, wait: 12 },
-      far: { shotLight: 12, shotMedium: 10, shotHeavy: 12, forward: 34, dash: 12, feintMedium: 3, jump: 14, wait: 12 },
+      mid: { medium: 16, crouchMedium: 18, heavy: 12, rushLight: 14, rushHeavy: 2, feintHeavy: 5, feintLight: 4, crouchHeavy: 4, forward: 16, shotMedium: 4, jump: 9, wait: 12 },
+      far: { shotLight: 12, shotMedium: 10, shotHeavy: 12, forward: 34, dash: 12, feintMedium: 3, jump: 18, wait: 10 },
     },
     kagetsu: {
       near: { light: 30, crouchLight: 20, throw: 20, crouchHeavy: 10, back: 12, wait: 8 },
@@ -134,6 +135,8 @@
   // 立ちガードで待つと、中段（リンのかかと落とし）と跳び込みを防げる
   const CROUCH_GUESS = 65;
   const PROJECTILE_ALERT = 260; // 飛び道具がこれより近づいたらガードを考える（ピクセル）
+  // 空中の必殺技の選びやすさ（ソウマ）
+  const AIR_PLANS = { shotLight: 14, shotMedium: 18, shotHeavy: 22, rushLight: 22, rushMedium: 14, rushHeavy: 16, riseMedium: 8 };
   const ANTI_AIR_RANGE = 130; // 跳んできた相手がこれより近づいたら対空技を出す（ピクセル、横の距離）
   const ANTI_AIR_RANGE4 = 175; // ソウマは前へ出る対空（天衝掌・追）があるので、もう少し遠くから
   const SHOT_DODGE = 25; // 飛び道具が見えたとき、霞抜けですり抜ける確率（ガードできる確率の何%か）
@@ -231,6 +234,8 @@
       bitePlan: false, // ムクロ：噛みつきを出したので、当たった・ガードさせたら崩しに行く
       headSuperKey: null, // ムクロ：どの相手の技のときに、頭からの大口で切り返すかを決めたか
       headHitKey: null, // 相手（ムクロ）の頭を叩くかを決めた時（32フレームごとに1回）
+      launchKey: null, // どの浮かせ技のときに、追いかけるかを決めたか
+      airPlan: null, // このジャンプで出す空中の必殺技（なければ null）
       airKey: null, // どの空中の弱のときに、次の弱をつなぐかを決めたか
       dodgeKey: null, // どの飛び道具のときに、すり抜けるかを決めたか
       swapKey: null, // カゲ：どの自分の技のときに、分身と入れ替えるかを決めたか
@@ -345,6 +350,8 @@
     if (o.moveFrame >= m.startup + m.active) return null;
     let reach = m.hitbox.x2 + CHARACTERS[me.charId].width / 2 + 30;
     if (m.lunge) reach += (m.lunge.to - m.lunge.from + 1) * m.lunge.speed;
+    if (m.fly) reach += (m.fly.to - m.fly.from + 1) * m.fly.speed;
+    if (m.dive) reach += 100;
     if (dist > reach) return null;
     return { key: "m" + o.moveId, kind: "m", id: o.moveId, guard: m.guard };
   }
@@ -508,6 +515,20 @@
       }
     }
 
+    // ソウマ：天衝掌・極で浮かせたら、ジャンプで追いかけて 弱 → 弱 → 中 → 空中の必殺技
+    if (me.move === "riseHeavy" && me.moveLanded && opp.pose === POSE.LAUNCH && cpu.launchKey !== cpu.myMoveId) {
+      cpu.launchKey = cpu.myMoveId;
+      if (chance(cpu, lv.combo)) return finish(cpu, BUTTON.JUMP | forward);
+    }
+    if (!me.onGround && opp.juggle > 0 && opp.pose === POSE.LAUNCH && CHARACTERS[me.charId].buttons === 4) {
+      const next = !me.move && !me.airAttackUsed ? "light" : me.moveHit && me.move === "airLight" ? (me.airLights < 2 ? "light" : "medium") : me.moveHit && me.move === "airMedium" ? pick(cpu, { riseHeavy: 45, rushHeavy: 35, rushMedium: 15, riseLight: 5 }) : null;
+      const close = Math.abs(me.x - opp.x) / S < 80 && Math.abs(me.y - opp.y) / S < 70;
+      if (next && close && cpu.airKey !== `${cpu.myMoveId}${me.move}`) {
+        cpu.airKey = `${cpu.myMoveId}${me.move}`;
+        return finish(cpu, buttonFor(next, forward, back));
+      }
+    }
+
     // ガード：相手が技を出したら、技1つごとに決める。
     //   見えるまで（see フレーム）は、構え（読み）で受ける：構えが合っていて guardOk なら防げる。下段に立ちガード、中段（上から）にしゃがみガードは外れ。
     //     投げ抜け狙いで待っていたときは、しゃがみガードで受けるが、打撃をガードできる確率が半分
@@ -612,6 +633,7 @@
       cpu.floatPlan = !!st.float && chance(cpu, FLOAT_CHANCE);
       cpu.airShotPlan = !!st.moves.airSpecial && chance(cpu, AIR_SHOT_CHANCE);
     }
+    if (!me.onGround && !cpu.myAir) cpu.airPlan = "undecided";
     cpu.myAir = !me.onGround;
     if (!me.onGround && st.moves.airSpecial && cpu.airShotPlan && !me.move && !me.airAttackUsed && me.vy >= 0) {
       // 斜め下に飛ぶ（相手の高さへ少し曲がる）ので、相手の体に届く横の距離のときに撃つ
@@ -648,6 +670,20 @@
       }
       if (!me.move && !me.airAttackUsed) {
         const realDist = Math.abs(me.x - o.x) / S;
+        // 空中の必殺技：ジャンプ1回ごとに、使うかとその種類を決める
+        if (cpu.airPlan === "undecided") cpu.airPlan = chance(cpu, 60) ? pick(cpu, AIR_PLANS) : null;
+        if (cpu.airPlan && !me.airSpecialUsed) {
+          const plan = cpu.airPlan;
+          const height = (SF.constants.GROUND_Y * S - me.y) / S;
+          const ready =
+            plan === "riseMedium"
+              ? !o.onGround && o.pose === POSE.JUMP && realDist < 110
+              : me.vy > -2 * S && height > 60 && (/^shot/.test(plan) ? realDist > 100 && realDist < 330 : plan === "rushLight" ? realDist < 110 : plan === "rushMedium" ? realDist < 190 && height < 100 : realDist > 70 && realDist < 170);
+          if (ready) {
+            cpu.airPlan = null;
+            return finish(cpu, buttonFor(plan, forward, back));
+          }
+        }
         if (!o.onGround && o.pose === POSE.JUMP && realDist < reachOf(me, opp, "airMedium") && o.y <= me.y + 20 * S && chance(cpu, lv.antiAir / 8)) return finish(cpu, BUTTON.MEDIUM | cpu.hold);
         // 低い所まで落ちてから出す速い弱（強で飛び込むと見せて）
         if (me.vy > 0 && o.onGround && realDist < reachOf(me, opp, "airLight") && chance(cpu, 6)) return finish(cpu, BUTTON.LIGHT | cpu.hold);

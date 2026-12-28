@@ -69,7 +69,7 @@
   const normalName = (prefix, buffer) => prefix + buffer[0].toUpperCase() + buffer.slice(1);
   const isLightMove = (name) => name === "standLight" || name === "crouchLight";
   // 空中で出す技（1回のジャンプで1回だけ）
-  const isAirMove = (name) => name === "airLight" || name === "airMedium" || name === "airHeavy" || name === "airSpecial" || name === "airCrouchSpecial";
+  const isAirMove = (name) => name.startsWith("air");
 
   // ラウンドの進み具合
   const PHASE = Object.freeze({
@@ -105,6 +105,8 @@
       move: null, // 出している技の名前（moves の中の名前）
       moveFrame: 0, // 技を出してから何フレーム目か（押したフレームが1）
       moveHit: false, // この技がもう当たった（ガードされた）か。1回の技で1回だけ当たる
+      airSpecialUsed: false, // このジャンプで空中の必殺技を出したか（4ボタンのキャラ）
+      moveLanded: false, // この技がガードされずに当たったか（ジャンプで追いかけられるかの判定に使う）
       airLights: 0, // このジャンプで空中の弱を何発出したか（4ボタンのキャラ）
       holdX: 0, // 押している左右（1＝右、-1＝左）。空中ガードの判定に使う
       juggle: 0, // カウンターで浮かされて、落ちるまでにあと何発当たるか
@@ -259,6 +261,7 @@
     f.move = name;
     f.moveFrame = 1;
     f.moveHit = false;
+    f.moveLanded = false;
     f.pose = POSE.ATTACK;
     f.buffer = null;
     f.charging = !!CHARACTERS[f.charId].moves[name].charge;
@@ -266,6 +269,12 @@
     f.armorUsed = false;
     if (isAirMove(name)) f.airAttackUsed = true;
     if (name === "airLight") f.airLights += 1;
+    const am = CHARACTERS[f.charId].moves[name];
+    if (am.stall || am.fly) {
+      // 空中の必殺技は、出る前にふわっと止まる
+      f.vy = 0;
+      if (am.stall !== "drift") f.vx = 0;
+    }
     if (!chain) f.chainLights = 0;
     if (isLightMove(name)) f.chainLights += 1;
   }
@@ -475,6 +484,29 @@
   function special4(state, f, name) {
     const m = CHARACTERS[f.charId].moves[name];
     return !m || (m.projectile && hasProjectile(state, f)) ? null : name;
+  }
+
+  // 空中で必殺技を押したときに出る技の名前。1回のジャンプで1回だけ。飛び道具がもう画面にあれば出せない（null）
+  function airSpecial4(state, f, buffer) {
+    if (f.airSpecialUsed) return null;
+    const [, type, power] = /^(.+)(Light|Medium|Heavy)$/.exec(buffer);
+    const map = CHARACTERS[f.charId].airSpecials;
+    return map && map[type] ? special4(state, f, map[type] + power) : null;
+  }
+  // 空中のつなぎ（4ボタンのキャラ）：弱 → 弱（airChain 発まで）・中・強。弱・中 → 空中の必殺技
+  function airCancel4(state, f) {
+    if (!fourButtons(f) || !f.moveHit) return null;
+    if (f.move !== "airLight" && f.move !== "airMedium") return null;
+    if (SPECIALS4.includes(f.buffer)) return airSpecial4(state, f, f.buffer);
+    if (f.move !== "airLight") return null;
+    if (f.buffer === "light") return f.airLights < moveData(f).airChain ? "airLight" : null;
+    return f.buffer === "medium" ? "airMedium" : f.buffer === "heavy" ? "airHeavy" : null;
+  }
+  // 空中の必殺技で、重力を受けずに止まっている・真横に進んでいる間か
+  function hovering(f) {
+    const m = moveData(f);
+    if (!m || f.onGround) return false;
+    return (!!m.stall && f.moveFrame < m.startup) || (!!m.fly && f.moveFrame <= m.fly.to);
   }
 
   // 空振りキャンセル：from（技の名前か "step"）の最中に、今の先行入力で出せる技。なければ null
@@ -698,7 +730,16 @@
       const m = moveData(f);
       f.vx = 0;
       const next = cancelTarget(state, f, down);
-      if (next === "super") {
+      if (m.jumpCancel && f.moveLanded && wantJump) {
+        // 浮かせた相手を、ジャンプで追いかける（空中コンボ）
+        f.buffer = null;
+        f.move = null;
+        f.onGround = false;
+        f.crouching = false;
+        f.vy = -st.jumpVelocity;
+        f.vx = f.facing * (forward ? st.jumpForward : Math.round(3.6 * S));
+        f.pose = POSE.JUMP;
+      } else if (next === "super") {
         startSuper(state, f, true);
       } else if (next) {
         f.crouching = isCrouchNormal(next);
@@ -763,9 +804,10 @@
     } else if (f.move && cancelAllActive(f) && f.moveHit && (f.buffer === "light" || f.buffer === "heavy") && f.move !== "airSpecial") {
       // 強くなっている間（リンの練気）は、空中攻撃も当たるかガードされたら別の空中攻撃でキャンセルできる
       startMove(state, f, f.buffer === "light" ? "airLight" : "airHeavy", true);
-    } else if (f.move && f.moveHit && f.buffer === "light" && f.airLights < (moveData(f).airChain || 0)) {
-      // 空中の弱は、当たるかガードされたらもう一度弱を出せる
-      startMove(state, f, f.move, true);
+    } else if (f.move && airCancel4(state, f)) {
+      const next = airCancel4(state, f);
+      startMove(state, f, next, true);
+      if (CHARACTERS[f.charId].moves[next].kind === "special") f.airSpecialUsed = true;
     } else if (f.move) {
       // 空中攻撃の最中。着地するまで何もできない
       f.moveFrame += 1;
@@ -776,13 +818,32 @@
         f.vx = f.facing * Math.round(m.dive.forward * S);
         f.vy = Math.round(m.dive.fall * S);
       }
+      if (m.fly && f.moveFrame >= m.fly.from && f.moveFrame <= m.fly.to) f.vx = f.facing * m.fly.speed * S;
+      else if (m.fly && f.moveFrame === m.fly.to + 1) f.vx = f.facing * 2 * S;
+      if (m.lift && f.moveFrame === m.startup) {
+        f.vy = -Math.round(m.lift.up * S);
+        f.vx = Math.round(f.facing * m.lift.forward * S);
+      }
+      if (m.airTotal && f.moveFrame >= m.airTotal) {
+        // 空渡り：空中で終わり、相手の方を向いて、また空中攻撃やガードができる
+        f.move = null;
+        f.pose = POSE.JUMP;
+        f.airAttackUsed = false;
+        const opp = state.fighters[1 - state.fighters.indexOf(f)];
+        f.facing = Math.sign(opp.x - f.x) || f.facing;
+      }
     } else if (wantAttack === "special" && down && !f.airAttackUsed && CHARACTERS[f.charId].moves.airCrouchSpecial) {
       // 空中の S＋O（カゲの影落ち）。空中攻撃と合わせて1回のジャンプで1回
       f.buffer = null;
       startMove(state, f, "airCrouchSpecial");
     } else if (SPECIALS4.includes(wantAttack)) {
-      // 4ボタンのキャラの必殺技は、今は地上だけ（空中で押したものは捨てる）
+      // 4ボタンのキャラの空中の必殺技。出せないとき（もう出した・飛び道具がある）は入力を捨てる
+      const name = airSpecial4(state, f, wantAttack);
       f.buffer = null;
+      if (name) {
+        startMove(state, f, name);
+        f.airSpecialUsed = true;
+      }
     } else if (fourButtons(f) && wantAttack && !f.airAttackUsed) {
       startMove(state, f, normalName("air", wantAttack === "throw" ? "medium" : wantAttack)); // 空中で弱＋中は中攻撃になる
     } else if ((wantAttack === "light" || wantAttack === "heavy" || wantAttack === "throw") && !f.airAttackUsed) {
@@ -906,7 +967,7 @@
 
     // 空中では横の速さはそのまま、重力で落ちる。浮いている間は落ちず、横の速さも遅くなる
     // 斜め下へ飛び込んでいる間（カゲの影落ち）は重力を受けない
-    if (!f.onGround && !f.floating && !diving(f)) {
+    if (!f.onGround && !f.floating && !diving(f) && !hovering(f)) {
       f.vy += st.gravity;
     }
 
@@ -923,6 +984,7 @@
       f.onGround = true;
       f.airAttackUsed = false;
       f.airLights = 0;
+      f.airSpecialUsed = false;
       f.floating = false;
       f.floatLeft = 0;
       if (f.pose === POSE.LAUNCH) {
@@ -1084,6 +1146,12 @@
     return f.action === POSE.STEP && !!fd.invincible && fd.frames - f.actionTimer < fd.invincible;
   }
 
+  // 引き技で退いている最中か
+  function retreating(f) {
+    const m = moveData(f);
+    return !!(m && m.retreat && f.moveFrame <= m.retreat.to);
+  }
+
   function hurtbox(f) {
     if (f.pose === POSE.DOWN || f.pose === POSE.AIR_HIT || f.pose === POSE.THROWN) return null;
     if (f.pose === POSE.LAUNCH && f.juggle <= 0) return null;
@@ -1093,6 +1161,11 @@
     const y = f.y / S;
     // 浮いている間は、やられる範囲の下側が小さくなる（ゲンマ）
     const cut = f.floating ? CHARACTERS[f.charId].float.hurtCut || 0 : 0;
+    // 引き技で退いている間は、体の後ろ半分だけ（ソウマ）
+    if (retreating(f)) {
+      const [front, rear] = [x - f.facing * 2, x - (f.facing * w) / 2];
+      return { left: Math.min(front, rear), right: Math.max(front, rear), top: y - fighterHeight(f) + 14, bottom: y };
+    }
     return { left: x - w / 2, right: x + w / 2, top: y - fighterHeight(f), bottom: y - cut };
   }
 
@@ -1101,7 +1174,7 @@
   function limbHurtbox(f) {
     const m = moveData(f);
     const ext = m && (m.hurtExtend || m.hitbox);
-    if (!ext || !hurtbox(f)) return null;
+    if (!ext || !hurtbox(f) || retreating(f)) return null;
     // 掴んでいる間・投げきったあとは伸ばさない
     if (f.grab) return null;
     const full = isActive(f);
@@ -1972,7 +2045,10 @@
     const multi = proj && m.projectile.multi;
     // 何回も当たる飛び道具は、1つの飛び道具で1回だけ数える（命中率が100%を超えないように）
     if (!multi || proj.hitsLeft === multi.hits) record(state, att, moveName, blocked ? "blocks" : "hits");
-    if (!proj) att.moveHit = true;
+    if (!proj) {
+      att.moveHit = true;
+      att.moveLanded = !blocked;
+    }
     if (proj) proj.hitsLeft -= 1;
     if (proj && proj.headSuper && proj.latch === undefined) proj.latch = proj.x - def.x;
     if (multi) proj.cooldown = multi.interval;
@@ -2037,6 +2113,7 @@
       const damage = ch ? Math.floor((m.damage * BATTLE.counterRate) / 100) : m.damage;
       record(state, att, moveName, "damage", dealDamage(state, att, def, damage, backstepPunishable(def), moveName));
       const juggled = def.pose === POSE.LAUNCH; // 浮かされていたところに当たった（次の着地でダウン）
+      const juggleLeft = juggled ? def.juggle - 1 : 0; // このあとまだ何発当たるか
       def.juggle = 0;
       def.glide = null;
       releaseGrab(state, def);
@@ -2058,6 +2135,23 @@
         def.onGround = false;
         def.vy = -Math.round(ch.float * S);
         def.vx = Math.round(dir * 0.6 * S);
+      } else if (juggled && juggleLeft > 0 && (moveName === "airLight" || moveName === "airMedium") && def.health > 0) {
+        // 空中コンボの途中：両方とも少し浮き直して、次の技が届く所にとどまる
+        def.pose = POSE.LAUNCH;
+        def.juggle = juggleLeft;
+        def.vy = -5 * S;
+        att.vy = -5 * S;
+        att.vx = dir * 2 * S;
+        def.vx = dir * 2 * S;
+      } else if (m.launch && !juggled && def.health > 0) {
+        // 高く浮かせる（ソウマの天衝掌・極）。ジャンプで追いかけて空中コンボができる
+        def.pose = POSE.LAUNCH;
+        def.juggle = m.juggle;
+        def.stun = 0;
+        def.crouching = false;
+        def.onGround = false;
+        def.vy = -m.launch * S;
+        def.vx = dir * S;
       } else if (!def.onGround && midMulti) {
         // 何回も当たる飛び道具（冥府球）を空中で受けたら、球の中に浮いたまま運ばれる（次の1発も当たる）
         def.pose = POSE.LAUNCH;
@@ -2401,6 +2495,8 @@
   function pushApart(a, b) {
     // 影潜り（カゲ）の最中は相手をすり抜ける
     if (a.action === POSE.SHADOW || b.action === POSE.SHADOW) return;
+    // 空中で相手をすり抜ける技（ソウマの空渡り）
+    if ([a, b].some((f) => f.move && moveData(f).pass)) return;
     const aTop = a.y - Math.round(fighterHeight(a) * PUSH_HEIGHT_RATIO) * S;
     const bTop = b.y - Math.round(fighterHeight(b) * PUSH_HEIGHT_RATIO) * S;
     if (a.y <= bTop || b.y <= aTop) return; // 上下が重なっていない

@@ -16,7 +16,8 @@
 
   // 攻撃をくり返すときの順番
   const PATTERN = ["light", "heavy", "crouchLight", "crouchHeavy", "jumpLight", "jumpHeavy", "special", "crouchSpecial", "throw"];
-  const PATTERN4 = ["light", "medium", "heavy", "crouchLight", "crouchMedium", "crouchHeavy", "jumpLight", "jumpMedium", "jumpHeavy", "shotLight", "shotMedium", "shotHeavy", "rushLight", "rushMedium", "rushHeavy", "riseLight", "riseMedium", "riseHeavy", "feintLight", "feintMedium", "feintHeavy", "throw"]; // 4ボタンのキャラ
+  const PATTERN4 = ["light", "medium", "heavy", "crouchLight", "crouchMedium", "crouchHeavy", "jumpLight", "jumpMedium", "jumpHeavy", "shotLight", "shotMedium", "shotHeavy", "rushLight", "rushMedium", "rushHeavy", "riseLight", "riseMedium", "riseHeavy", "feintLight", "feintMedium", "feintHeavy", "throw",
+    "airShotLight", "airShotMedium", "airShotHeavy", "airRushLight", "airRushMedium", "airRushHeavy", "airRiseLight", "airRiseMedium", "airRiseHeavy"]; // 4ボタンのキャラ
   const CYCLE = 75; // 1つの技を出してから次の技までのフレーム
   const NEAR = 120; // これより離れていたら歩いて近づく（ピクセル）
   const THROW_NEAR = 70; // 投げのときはここまで近づく
@@ -63,10 +64,14 @@
     d.t = (d.t + 1) % (CYCLE * pattern.length);
 
     // 4ボタンのキャラの必殺技：種類は方向、強さはボタン
-    const sp = /^(shot|rush|rise|feint)(Light|Medium|Heavy)$/.exec(kind);
+    const sp = /^(air)?(shot|rush|rise|feint)(Light|Medium|Heavy)$/i.exec(kind);
     if (sp) {
-      const dir = { shot: 0, rush: forward, rise: BUTTON.DOWN, feint: back }[sp[1]];
-      return k < 2 ? BUTTON.SPECIAL | dir | { Light: BUTTON.LIGHT, Medium: BUTTON.MEDIUM, Heavy: BUTTON.HEAVY }[sp[2]] : 0;
+      const [, air, type, power] = sp;
+      // 空中の必殺技は、前ジャンプの頂上のあたりで出す
+      const at = air ? 16 : 0;
+      if (air && k === 0) return BUTTON.JUMP | forward;
+      const dir = { shot: 0, rush: forward, rise: BUTTON.DOWN, feint: back }[type.toLowerCase()];
+      return k >= at && k < at + 2 ? BUTTON.SPECIAL | dir | { Light: BUTTON.LIGHT, Medium: BUTTON.MEDIUM, Heavy: BUTTON.HEAVY }[power] : 0;
     }
 
     switch (kind) {

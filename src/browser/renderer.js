@@ -233,9 +233,17 @@
     function drawSoma(f, state, o) {
       const { p, crouching, guarding, hurt, throwFollow, atk, accent, airborne } = o;
       // 必殺技は種類（shot・rush・rise・feint）と強さ（1＝弱〜3＝強）に分けて、同じ種類は同じ形を大きさを変えて描く
-      const sp = /^(shot|rush|rise|feint)(Light|Medium|Heavy)$/.exec(o.move || "");
-      const kind = sp ? sp[1] : null;
+      const sp = /^(?:air)?(shot|rush|rise|feint)(Light|Medium|Heavy)$/i.exec(o.move || "");
+      const kind = sp ? sp[1].toLowerCase() : null;
       const power = sp ? { Light: 1, Medium: 2, Heavy: 3 }[sp[2]] : 0;
+      // 斜め下へ飛び込む技は、体ごと前へ傾ける
+      if (o.move === "airRushHeavy") {
+        const tilt = 0.75 * Math.min(1, f.moveFrame / 10);
+        ctx.translate(0, -o.h * 0.5);
+        ctx.rotate(tilt);
+        ctx.translate(0, o.h * 0.5);
+      }
+      const dash = o.move === "airRushLight"; // 空渡り：真横へすり抜ける
       const move = kind === "feint" ? { 1: "crouchMedium", 2: "mist", 3: "axe" }[power] : o.move;
       const h = o.h;
       const frame = state.frame;
@@ -256,7 +264,7 @@
       const breath = p === POSE.STAND || p === POSE.CROUCH ? Math.sin(frame * 0.08) * 1.5 : 0;
 
       const headR = 12;
-      const rise = kind === "rise" ? [0, 4, 12, 26][power] * ext : 0;
+      const rise = kind === "rise" && !airborne ? [0, 4, 12, 26][power] * ext : 0;
       const sink = kind === "rush" || move === "mist" ? 14 * Math.max(ext, wind * 0.8) : kind === "shot" ? 8 * Math.max(ext, wind) : 0;
       const headY = -h + headR + breath - rise + sink;
       const shoulderY = headY + headR + 7;
@@ -265,7 +273,7 @@
       let lean = LEAN[p] !== undefined ? LEAN[p] : 3;
       if (atk) {
         const to = { standLight: 9, standMedium: -10, standHeavy: -14, crouchLight: -4, crouchMedium: -8, crouchHeavy: -10, airLight: 6, airMedium: -14, airHeavy: 8, shot: 12, rush: 24, rise: power === 2 ? 16 : 2, mist: 20, axe: -6, throw: 12 }[kind === "feint" ? move : kind || move] || 4;
-        lean = reach(3, -5, to);
+        lean = dash ? 20 : reach(3, -5, to);
       }
 
       // 羽織のすそ：二つに割れて後ろへなびく（動きが速いほど大きく）
@@ -285,24 +293,28 @@
 
       // 蹴り：前の足（足元からの位置）と、膝の曲がり
       let kick = null;
-      if (move === "standMedium") kick = { x: reach(18, 30, 100), y: reach(0, -72, -82), bend: ext > 0.6 ? 2 : 14 };
-      else if (move === "standHeavy") kick = { x: reach(18, -8, 118), y: reach(0, -46, -104), bend: ext > 0.6 ? 2 : 18 };
-      else if (move === "crouchLight") kick = { x: reach(22, 26, 80), y: -6, bend: ext > 0.6 ? 3 : 12 };
-      else if (move === "crouchMedium") kick = { x: reach(22, 14, 108), y: reach(0, -14, -10), bend: ext > 0.6 ? 2 : 14 };
-      else if (move === "crouchHeavy") kick = { x: reach(22, -36, 116), y: -5, bend: ext > 0.6 ? 2 : 8 };
+      if (move === "standMedium") kick = { x: reach(18, 30, 84), y: reach(0, -72, -82), bend: ext > 0.6 ? 2 : 14 };
+      else if (move === "standHeavy") kick = { x: reach(18, -8, 100), y: reach(0, -46, -104), bend: ext > 0.6 ? 2 : 18 };
+      else if (move === "crouchLight") kick = { x: reach(22, 26, 66), y: -6, bend: ext > 0.6 ? 3 : 12 };
+      else if (move === "crouchMedium") kick = { x: reach(22, 14, 90), y: reach(0, -14, -10), bend: ext > 0.6 ? 2 : 14 };
+      else if (move === "crouchHeavy") kick = { x: reach(22, -36, 98), y: -5, bend: ext > 0.6 ? 2 : 8 };
       else if (move === "airLight") kick = { x: reach(14, 18, 26), y: reach(hipY + 36, hipY + 30, hipY + 26), bend: 28 };
-      else if (move === "airMedium") kick = { x: reach(14, 20, 62), y: reach(hipY + 36, hipY + 20, -146), bend: ext > 0.5 ? 2 : 22 };
-      else if (move === "airHeavy") kick = { x: reach(14, 34, 76), y: reach(hipY + 36, hipY - 20, -8), bend: ext > 0.5 ? 2 : 10 };
+      else if (move === "airMedium") kick = { x: reach(14, 20, 54), y: reach(hipY + 36, hipY + 20, -146), bend: ext > 0.5 ? 2 : 22 };
+      else if (move === "airHeavy") kick = { x: reach(14, 34, 66), y: reach(hipY + 36, hipY - 20, -8), bend: ext > 0.5 ? 2 : 10 };
       else if (move === "axe") {
         // かかとを早めに頭の上まで振り上げて（中段の合図）、振り下ろす
         const up = Math.min(1, wind * 1.7);
-        kick = ext > 0 || rec ? { x: lerp(18, 92, ext), y: lerp(0, -58, ext), bend: 2 } : { x: lerp(18, 48, up), y: lerp(0, -h - 14, up), bend: 6 };
+        kick = ext > 0 || rec ? { x: lerp(18, 78, ext), y: lerp(0, -58, ext), bend: 2 } : { x: lerp(18, 48, up), y: lerp(0, -h - 14, up), bend: 6 };
       }
 
       const legW = 12;
       const hipB = -5;
       const hipF = 5;
-      if (airborne) {
+      if (airborne && kind === "rush") {
+        // 空中の突進：両足を後ろへ流す
+        jointed(hipB, hipY, -40, hipY + 24, 6, legW);
+        jointed(hipF, hipY, -22, hipY + 34, 12, legW);
+      } else if (airborne) {
         jointed(hipB, hipY, -14, hipY + 40, 12, legW);
         if (kick) jointed(hipF, hipY, kick.x, kick.y, kick.bend, legW);
         else jointed(hipF, hipY, 14, hipY + 34, 18, legW);
@@ -364,7 +376,7 @@
         front = { x: lean + lerp(34, 50, e), y: shoulderY + lerp(14, throwFollow ? 46 : 14, e), bend: -5, palm: 0.3 };
         back = { x: lean + lerp(14, 44, e), y: shoulderY + lerp(30, throwFollow ? 56 : 28, e), bend: -6, palm: 0.3 };
       } else if (move === "standLight" || move === "mist") {
-        front = { x: lean + reach(34, 16, 62), y: shoulderY + reach(14, 16, 6), bend: ext > 0.5 ? 0 : -12, palm: -1.3 };
+        front = { x: lean + reach(34, 16, 52), y: shoulderY + reach(14, 16, 6), bend: ext > 0.5 ? 0 : -12, palm: -1.3 };
       } else if (kind === "shot") {
         // 環気：後ろに引いた掌を、体ごと前へ押し出して輪を放つ
         front = { x: lean + reach(20, -20, 48), y: shoulderY + reach(18, 26, 12), bend: ext > 0.3 ? -2 : 8, palm: -1.4 };
@@ -415,13 +427,13 @@
           ctx.globalAlpha = 0.55 * ext;
           ctx.lineWidth = 6;
           ctx.beginPath();
-          ctx.ellipse(8, -92, 112, 22, 0, 0.1, 1.9);
+          ctx.ellipse(8, -92, 94, 22, 0, 0.1, 1.9);
           ctx.stroke();
         } else if (move === "crouchHeavy" && ext > 0) {
           ctx.globalAlpha = 0.55 * ext;
           ctx.lineWidth = 5;
           ctx.beginPath();
-          ctx.ellipse(0, -5, 116, 10, 0, 0.1, 2.6);
+          ctx.ellipse(0, -5, 98, 10, 0, 0.1, 2.6);
           ctx.stroke();
         } else if (kind === "shot" && !rec && ext === 0) {
           // 引いた掌に気が集まる
@@ -430,7 +442,7 @@
           ctx.beginPath();
           ctx.ellipse(front.x, front.y, 6 + 6 * wind, 10 + 8 * wind, 0, 0, Math.PI * 2);
           ctx.stroke();
-        } else if (kind === "rush" && !rec && f.moveFrame >= 5) {
+        } else if (kind === "rush" && !dash && !rec && f.moveFrame >= 5) {
           ctx.globalAlpha = 0.45;
           const trail = Math.min(f.moveFrame - 4, 11) * [0, 5, 9, 12][power];
           ctx.fillRect(-trail, shoulderY + 12, trail, 7);
@@ -452,7 +464,7 @@
             ctx.stroke();
           }
         }
-        if (move === "mist" && !rec && f.moveFrame >= 5) {
+        if (dash || (move === "mist" && !rec && f.moveFrame >= 5)) {
           // 霞抜け：通ったあとに薄い影が残る（飛び道具をすり抜けている間）
           for (let k = 1; k <= 3; k++) {
             ctx.globalAlpha = 0.32 - k * 0.08;
@@ -466,7 +478,7 @@
           if (ext > 0) {
             ctx.lineWidth = 7;
             ctx.beginPath();
-            ctx.ellipse(10, -70, 84, 92, 0, -1.35, 0.1);
+            ctx.ellipse(8, -70, 72, 92, 0, -1.35, 0.1);
             ctx.stroke();
           } else {
             ctx.lineWidth = 3;
@@ -481,8 +493,8 @@
           ctx.ellipse(2, -78, 74, 84, 0, -1.45, -0.1);
           ctx.stroke();
         }
-        if (kind === "rise" && power === 3 && f.moveFrame <= atk.m.emergeInvincible) {
-          // 天衝掌・極：無敵の間は体のまわりが光る
+        if (kind === "rise" && f.moveFrame <= atk.m.emergeInvincible) {
+          // 天衝掌：無敵の間は体のまわりが光る
           ctx.globalAlpha = 0.8;
           ctx.lineWidth = 4;
           ctx.beginPath();
@@ -1806,6 +1818,7 @@
           ctx.save();
           ctx.translate(x, y);
           ctx.scale(p.facing, 1);
+          if (p.vy) ctx.rotate(Math.atan2(p.vy, Math.abs(p.vx))); // 空中から撃った球は斜め下を向く
           ctx.strokeStyle = accent;
           for (let k = 0; k < 3; k++) {
             const beat = Math.sin(p.age * 0.45 - k * 0.9) * 3;
@@ -2800,8 +2813,8 @@
         rows: [
           ["{LIGHT} {MEDIUM} {HEAVY}", "弱・中・強攻撃（強いほど長くて痛いが、遅い）"],
           ["{DOWN}＋{LIGHT} {MEDIUM} {HEAVY}", "しゃがみ攻撃（下段。強はダウン）"],
-          ["空中 {LIGHT} {MEDIUM} {HEAVY}", "空中攻撃（弱＝速い・3発まで、中＝上に強い、強＝飛び込み）"],
-          ["{SPECIAL}＋{LIGHT} {MEDIUM} {HEAVY}", "必殺技。いっしょに押す方向（なし・前・下・後ろ）で種類が変わる"],
+          ["空中 {LIGHT} {MEDIUM} {HEAVY}", "空中攻撃（弱＝速い、中＝上に強い、強＝飛び込み）"],
+          ["{SPECIAL}＋{LIGHT} {MEDIUM} {HEAVY}", "必殺技。方向（なし・前・下・後ろ）で種類が変わる。空中でも出る"],
           ["カウンターヒット", "相手の技の出だしに当てると、ダメージ1.2倍＋技ごとの効果"],
           ["{LIGHT}＋{MEDIUM}", "投げ（近くで。投げられたら8F以内に同じ押し方で投げ抜け）"],
         ],
@@ -2814,7 +2827,7 @@
           ["→ 必殺技", "弱と中の途中で必殺技を出せる（強からは出せない）"],
           ["基本の連続技", "{LIGHT} → {LIGHT} → {MEDIUM} → 前＋{SPECIAL}＋{MEDIUM}"],
           ["下段の連続技", "{DOWN} を押したまま {LIGHT} → {MEDIUM} → {HEAVY}"],
-          ["よろけ・浮き", "{HEAVY} などのカウンターでよろけた・浮いた相手には、続けて技が入る"],
+          ["空中コンボ", "{MEDIUM} → {DOWN}＋{SPECIAL}＋{HEAVY} → {JUMP} → {LIGHT} → {LIGHT} → {MEDIUM} → 必殺技"],
           ["コンボ補正", "連続技は2発目90%、3発目80%…とダメージが下がる"],
         ],
         tip: "ゲージとゲージ技は、作り直して次の版で入ります。体力バーの朱色は今減った分です。",
@@ -2822,7 +2835,7 @@
       // 4ボタンのキャラは技が多いので、通常技と必殺技の2ページ
       ...CHAR_IDS.flatMap((id) =>
         CHARACTERS[id].buttons === 4
-          ? [{ title: `${CHARACTERS[id].name}：通常技`, char: id, part: "normal" }, { title: `${CHARACTERS[id].name}：必殺技`, char: id, part: "special" }]
+          ? [{ title: `${CHARACTERS[id].name}：通常技`, char: id, part: "normal" }, { title: `${CHARACTERS[id].name}：必殺技`, char: id, part: "special" }, { title: "空中必殺技", char: id, part: "air" }]
           : [{ title: CHARACTERS[id].name, char: id }]
       ),
       {
@@ -2885,22 +2898,26 @@
     const MOVE_ROLE = {
       soma: {
         standLight: "近くの最速", standMedium: "牽制と連続技", standHeavy: "長い一発", crouchLight: "最速の下段", crouchMedium: "長い下段", crouchHeavy: "ダウンさせる下段",
-        airLight: "速い。弱へ3発まで", airMedium: "上の相手を落とす", airHeavy: "飛び込み", throw: "ガードを崩す",
+        airLight: "速い。中・強にも", airMedium: "上の相手を落とす", airHeavy: "飛び込み", throw: "ガードを崩す",
         shotLight: "遅い球について行く", shotMedium: "ふつうの速さ", shotHeavy: "速い球で刺す",
-        rushLight: "隙の少ない牽制", rushMedium: "当てて端へ運ぶ", rushHeavy: "当てて入れ替わる",
-        riseLight: "隙が少ない対空", riseMedium: "遠めの跳びに", riseHeavy: "出だし8F無敵",
+        rushLight: "防がれても有利", rushMedium: "当てて端へ運ぶ", rushHeavy: "当てて入れ替わる",
+        riseLight: "無敵。最速", riseMedium: "無敵。遠めの跳び", riseHeavy: "無敵。空中コンボへ",
+        airShotLight: "急な角度で下へ", airShotMedium: "45度くらい", airShotHeavy: "浅い角度で遠くへ",
+        airRushLight: "すり抜けて裏へ", airRushMedium: "真横に突進・運ぶ", airRushHeavy: "斜め下へ飛び込む",
+        airRiseLight: "無敵。最速", airRiseMedium: "無敵。前へ伸びる", airRiseHeavy: "無敵。高く昇る",
         feintLight: "下がって下段", feintMedium: "球をすり抜ける", feintHeavy: "中段で崩す",
       },
     };
     const PAGE_TIPS4 = {
       normal: "つなぎ○の技は、当たるかガードされたら必殺技や強い方の通常技へつながる。空G＝空中ガードできるか。空中HIT＝跳んでいる相手に当てたときの落ち方。",
-      special: "天衝掌の弱・中は、出だしに空中攻撃が当たらない。落雷踵はしゃがみガードでは防げず、退き払いは立ちガードでは防げない。運・転が効くのは当たったときだけ。",
+      special: "天衝掌はどれも、出だしから当たり始めまで無敵。極が当たったら、ジャンプで追いかけて空中コンボ。退き払い・霞抜け・落雷踵は、退く間やられる範囲が後ろ半分になる。",
+      air: "1回のジャンプで1回。空中の弱・中が当たったあとにも出せる。空渡りは攻撃しないが、相手をすり抜けて終わると相手の方を向き、続けて空中攻撃を出せる。",
     };
     const counterLabel = (c) => (!c ? "−" : c.adv ? `有利+${c.adv}` : c.crumple ? "よろけ" : c.float ? "浮かせる" : c.down ? "長いダウン" : "−");
     const GUARD_LABEL = { mid: "上下どちらでも", high: "中段（立ち）", low: "下段（しゃがみ）", air: "立ちガード" };
-    const adv = (v) => (v === undefined || v === null ? "−" : v === "down" ? "ダウン" : v > 0 ? `+${v}` : String(v));
+    const adv = (v) => (v === undefined || v === null ? "−" : v === "down" ? "ダウン" : v === "launch" ? "浮かせ" : v > 0 ? `+${v}` : String(v));
 
-    // 4ボタンのキャラの技の表。part＝"normal"（通常技と投げ）か "special"（必殺技）
+    // 4ボタンのキャラの技の表。part＝"normal"（通常技と投げ）・"special"（必殺技）・"air"（空中の必殺技）
     function drawCharPage4(id, part, top) {
       const c = CHARACTERS[id];
       const x = 40;
@@ -2927,7 +2944,11 @@
       inkPanel(x, ty, w, 24, 0.85);
       cols.forEach((col) => text(col.label, col.x, ty + 12, 11, "#ffcf6b", col.align, "bold"));
       const rowH = 24;
-      const rows = normal ? MOVE_ORDER4 : SPECIAL_ORDER4.map(([dir, power, how]) => [c.specials[dir] + power, how]);
+      const rows = normal
+        ? MOVE_ORDER4
+        : part === "air"
+          ? SPECIAL_ORDER4.filter(([dir]) => dir !== "back").map(([dir, power, how]) => [c.airSpecials[c.specials[dir]] + power, how])
+          : SPECIAL_ORDER4.map(([dir, power, how]) => [c.specials[dir] + power, how]);
       let y = ty + 26;
       rows.forEach(([key, how], r) => {
         const m = c.moves[key];
@@ -2936,16 +2957,16 @@
         ctx.fillRect(x, y, w, rowH - 2);
         const cy = y + rowH / 2 - 1;
         keyLine(how, x + 8, cy, 11);
-        const isThrow = m.kind === "throw";
-        const chain = m.airChain ? "弱へ" : key.startsWith("air") || isThrow ? "−" : m.noCancel ? "×" : "○";
+        const isThrow = m.kind === "throw" || !m.damage; // 投げと、攻撃しない技（空渡り）
+        const chain = m.airChain ? "○" : key === "airMedium" ? "必殺" : key.startsWith("air") || isThrow ? "−" : m.noCancel ? "×" : "○";
         const vals = [
           m.name,
           `${m.startup}F`,
-          m.recovery === null ? "着地" : `${m.recovery}F`,
+          m.airTotal ? `計${m.airTotal}F` : m.recovery === null ? (m.landingLag ? `着地${m.landingLag}F` : "着地") : `${m.recovery}F`,
           isThrow ? "−" : adv(m.hitAdv),
           isThrow ? "−" : adv(m.blockAdv),
-          String(m.damage),
-          normal ? chain : { mid: "上下", low: "下段", high: "中段" }[m.guard],
+          m.damage ? String(m.damage) : "−",
+          normal ? chain : isThrow ? "−" : { mid: "上下", low: "下段", high: "中段", air: "立ち" }[m.guard],
           isThrow ? "−" : m.airBlock === false ? "×" : "○",
           isThrow ? "−" : m.airHit === "stand" ? "立ち" : "ダウン",
           counterLabel(m.counter),

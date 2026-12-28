@@ -362,7 +362,10 @@
     //   counter: 相手が技を出している最中（出だし〜当たる時間）に当てたとき（カウンターヒット）
     //     adv＝有利が増えるフレーム、crumple＝よろけ（この有利フレームになる。連続技が入る）、
     //     float＝浮かせる（上への速さ。落ちるまでにもう1発当たる）、down＝ダウンの時間が増えるフレーム
-    //   airChain: 空中で当たるかガードされたら、もう一度弱が出せる（1回のジャンプで airChain 発まで）
+    //   airChain: 空中の弱。当たるかガードされたら、もう一度弱（1回のジャンプで airChain 発まで）か、空中の中・強が出せる
+    //   launch・juggle: 当たると上への速さ launch で浮かせ、落ちるまでに juggle 発まで当たる。jumpCancel: 当たったらジャンプで追いかけられる
+    //   空中の必殺技：stall＝出る前は空中で止まる（"stop"。"drift" は横の速さを残す）、fly＝真横に進む、lift＝当たり始めに上へ伸びる、
+    //     dive＝斜め下へ飛び込む、airTotal＝空中で終わってまた動ける、pass＝相手をすり抜ける
     //   retreat: 出だしに下がる動き、low: 姿勢が低い（しゃがみと同じ高さ）
     //   carry: 当てた相手を push 運び、自分は後ろについて行く、swap: 当てた相手と位置が入れ替わる
     soma: {
@@ -382,34 +385,48 @@
       health: 1000,
       lightChainMax: 2, // 弱は2回までつながる。そのあと 弱 → 中 → 強、弱・中 → 必殺技
       specials: { neutral: "shot", forward: "rush", down: "rise", back: "feint" }, // 必殺技ボタンと一緒に押す方向 → 種類（斜め下は「下」）
+      airSpecials: { shot: "airShot", rush: "airRush", rise: "airRise", feint: "airShot" }, // 空中で押したときに出る種類
       moves: {
-        standLight: { name: "掌打", startup: 5, active: 2, recovery: 9, hitAdv: 4, blockAdv: 2, damage: 30, guard: "mid", hitbox: { x1: 15, x2: 76, y1: 90, y2: 128 }, push: 14, airHit: "stand", counter: { adv: 4 } },
-        standMedium: { name: "前蹴り", startup: 8, active: 3, recovery: 15, hitAdv: 4, blockAdv: -2, damage: 60, guard: "mid", hitbox: { x1: 15, x2: 104, y1: 60, y2: 102 }, push: 18, airHit: "stand", counter: { adv: 6 } },
-        standHeavy: { name: "回し蹴り", startup: 12, active: 3, recovery: 22, hitAdv: 2, blockAdv: -7, damage: 95, guard: "mid", hitbox: { x1: 15, x2: 122, y1: 78, y2: 126 }, push: 24, noCancel: true, airBlock: false, airHit: "down", counter: { crumple: 24 } },
-        crouchLight: { name: "足先蹴り", startup: 5, active: 2, recovery: 9, hitAdv: 3, blockAdv: 1, damage: 25, guard: "low", hitbox: { x1: 15, x2: 84, y1: 0, y2: 30 }, push: 14, airHit: "stand", counter: { adv: 4 } },
-        crouchMedium: { name: "すね払い", startup: 8, active: 3, recovery: 16, hitAdv: 3, blockAdv: -4, damage: 55, guard: "low", hitbox: { x1: 15, x2: 112, y1: 0, y2: 32 }, push: 18, airHit: "down", counter: { adv: 6 } },
-        crouchHeavy: { name: "地回し", startup: 11, active: 3, recovery: 25, hitAdv: "down", blockAdv: -12, damage: 85, guard: "low", hitbox: { x1: 15, x2: 120, y1: 0, y2: 32 }, push: 22, noCancel: true, airBlock: false, airHit: "down", counter: { down: 20 } },
+        standLight: { name: "掌打", startup: 5, active: 2, recovery: 9, hitAdv: 4, blockAdv: 2, damage: 30, guard: "mid", hitbox: { x1: 15, x2: 66, y1: 90, y2: 128 }, push: 14, airHit: "stand", counter: { adv: 4 } },
+        standMedium: { name: "前蹴り", startup: 8, active: 3, recovery: 15, hitAdv: 4, blockAdv: -2, damage: 60, guard: "mid", hitbox: { x1: 15, x2: 88, y1: 60, y2: 102 }, push: 18, airHit: "stand", counter: { adv: 6 } },
+        standHeavy: { name: "回し蹴り", startup: 12, active: 3, recovery: 22, hitAdv: 2, blockAdv: -7, damage: 95, guard: "mid", hitbox: { x1: 15, x2: 104, y1: 78, y2: 126 }, push: 24, noCancel: true, airBlock: false, airHit: "down", counter: { crumple: 24 } },
+        crouchLight: { name: "足先蹴り", startup: 5, active: 2, recovery: 9, hitAdv: 3, blockAdv: 1, damage: 25, guard: "low", hitbox: { x1: 15, x2: 70, y1: 0, y2: 30 }, push: 14, airHit: "stand", counter: { adv: 4 } },
+        crouchMedium: { name: "すね払い", startup: 8, active: 3, recovery: 16, hitAdv: 3, blockAdv: -4, damage: 55, guard: "low", hitbox: { x1: 15, x2: 94, y1: 0, y2: 32 }, push: 18, airHit: "down", counter: { adv: 6 } },
+        crouchHeavy: { name: "地回し", startup: 11, active: 3, recovery: 25, hitAdv: "down", blockAdv: -12, damage: 85, guard: "low", hitbox: { x1: 15, x2: 102, y1: 0, y2: 32 }, push: 22, noCancel: true, airBlock: false, airHit: "down", counter: { down: 20 } },
         // 空中：弱＝速い（弱へ3発まで）、中＝上の相手を落とす、強＝飛び込み。どれも足元より下には当たらない
-        airLight: { name: "跳び膝", startup: 4, active: 8, recovery: null, hitAdv: 9, blockAdv: 4, damage: 30, guard: "air", hitbox: { x1: -5, x2: 54, y1: 18, y2: 64 }, push: 6, airChain: 3, airHit: "stand", counter: { adv: 4 } },
-        airMedium: { name: "昇り蹴り", startup: 6, active: 6, recovery: null, hitAdv: 8, blockAdv: 1, damage: 60, guard: "air", hitbox: { x1: -5, x2: 78, y1: 56, y2: 152 }, push: 12, airHit: "down", counter: { float: 9 } },
-        airHeavy: { name: "落とし蹴り", startup: 9, active: 7, recovery: null, hitAdv: 13, blockAdv: 5, damage: 85, guard: "air", hitbox: { x1: 0, x2: 88, y1: 4, y2: 50 }, push: 14, airHit: "down", counter: { adv: 8 } },
+        airLight: { name: "跳び膝", startup: 4, active: 8, recovery: null, hitAdv: 9, blockAdv: 4, damage: 30, guard: "air", hitbox: { x1: -5, x2: 48, y1: 18, y2: 64 }, push: 6, airChain: 3, airHit: "stand", counter: { adv: 4 } },
+        airMedium: { name: "昇り蹴り", startup: 6, active: 6, recovery: null, hitAdv: 8, blockAdv: 1, damage: 60, guard: "air", hitbox: { x1: -5, x2: 68, y1: 56, y2: 152 }, push: 12, airHit: "down", counter: { float: 9 } },
+        airHeavy: { name: "落とし蹴り", startup: 9, active: 7, recovery: null, hitAdv: 13, blockAdv: 5, damage: 85, guard: "air", hitbox: { x1: 0, x2: 76, y1: 4, y2: 50 }, push: 14, airHit: "down", counter: { adv: 8 } },
         // 方向なし：環気。輪の形の衝撃波（画面に1つまで）。強いボタンほど速い
         shotLight: { name: "環気・緩", kind: "special", startup: 14, active: 1, recovery: 28, hitAdv: 3, blockAdv: -4, damage: 60, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 60, y1: 75, y2: 120 }, push: 14, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 3.8, width: 30, height: 46, spawnX: 60, y: 94 } },
         shotMedium: { name: "環気", kind: "special", startup: 14, active: 1, recovery: 28, hitAdv: 3, blockAdv: -6, damage: 65, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 60, y1: 75, y2: 120 }, push: 14, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 6.5, width: 30, height: 46, spawnX: 60, y: 94 } },
         shotHeavy: { name: "環気・迅", kind: "special", startup: 14, active: 1, recovery: 30, hitAdv: 3, blockAdv: -8, damage: 70, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 60, y1: 75, y2: 120 }, push: 14, airHit: "down", counter: { adv: 6 }, projectile: { speed: 10.5, width: 30, height: 46, spawnX: 60, y: 94 } },
-        // 前：踏雷肘。弱＝隙の少ない牽制、中＝相手を端へ運ぶ、強＝当てると位置が入れ替わる
-        rushLight: { name: "踏雷肘・刻", kind: "special", startup: 11, active: 3, recovery: 15, hitAdv: 3, blockAdv: -2, damage: 60, guard: "mid", hitbox: { x1: 10, x2: 78, y1: 65, y2: 122 }, push: 18, lunge: { from: 4, to: 11, speed: 7 }, airHit: "stand", counter: { adv: 8 } },
-        rushMedium: { name: "踏雷肘・運", kind: "special", startup: 13, active: 4, recovery: 24, hitAdv: "down", blockAdv: -9, damage: 90, guard: "mid", hitbox: { x1: 10, x2: 78, y1: 65, y2: 122 }, push: 24, lunge: { from: 4, to: 14, speed: 10 }, carry: { push: 190 }, airHit: "down", counter: { down: 15 } },
-        rushHeavy: { name: "踏雷肘・転", kind: "special", startup: 17, active: 4, recovery: 26, hitAdv: "down", blockAdv: -14, damage: 100, guard: "mid", hitbox: { x1: 10, x2: 78, y1: 65, y2: 122 }, push: 24, lunge: { from: 5, to: 18, speed: 11 }, swap: true, airBlock: false, airHit: "down", counter: { crumple: 22 } },
-        // 下：天衝掌。弱＝隙が少なく真上を落とす、中＝前へ出て遠めの跳びを落とす、強＝出だし無敵の切り返し
-        riseLight: { name: "天衝掌・払", kind: "special", startup: 5, active: 5, recovery: 21, hitAdv: 0, blockAdv: -10, damage: 75, guard: "mid", hitbox: { x1: -12, x2: 62, y1: 70, y2: 200 }, hurtExtend: { x1: 0, x2: 40, y1: 60, y2: 140 }, push: 18, airInvincible: 5, airBlock: false, airHit: "stand", counter: { float: 14.5 } },
-        riseMedium: { name: "天衝掌・追", kind: "special", startup: 8, active: 6, recovery: 28, hitAdv: "down", blockAdv: -18, damage: 100, guard: "mid", hitbox: { x1: 0, x2: 98, y1: 75, y2: 232 }, hurtExtend: { x1: 0, x2: 60, y1: 60, y2: 158 }, push: 18, lunge: { from: 3, to: 12, speed: 9 }, airInvincible: 10, airBlock: false, airHit: "down", counter: { down: 15 } },
-        riseHeavy: { name: "天衝掌・極", kind: "special", startup: 7, active: 7, recovery: 38, hitAdv: "down", blockAdv: -30, damage: 130, guard: "mid", hitbox: { x1: -12, x2: 74, y1: 50, y2: 240 }, hurtExtend: { x1: 0, x2: 45, y1: 60, y2: 158 }, push: 18, emergeInvincible: 8, airBlock: false, airHit: "down", counter: { down: 20 } },
-        // 後ろ：退いてから返す技。弱＝下がって下段、中＝飛び道具をすり抜けて踏み込む、強＝中段（立ちガードだけで防げる）
-        feintLight: { name: "退き払い", kind: "special", startup: 17, active: 3, recovery: 20, hitAdv: 3, blockAdv: -5, damage: 60, guard: "low", hitbox: { x1: 15, x2: 112, y1: 0, y2: 32 }, push: 18, low: true, retreat: { from: 1, to: 9, speed: 7 }, lunge: { from: 12, to: 18, speed: 7 }, airHit: "stand", counter: { adv: 8 } },
-        feintMedium: { name: "霞抜け", kind: "special", startup: 22, active: 3, recovery: 22, hitAdv: 2, blockAdv: -8, damage: 75, guard: "mid", hitbox: { x1: 15, x2: 80, y1: 80, y2: 130 }, push: 20, retreat: { from: 1, to: 4, speed: 5 }, lunge: { from: 7, to: 22, speed: 10 }, projectileInvincible: 22, airHit: "down", counter: { crumple: 20 } },
-        feintHeavy: { name: "落雷踵", kind: "special", startup: 24, active: 3, recovery: 22, hitAdv: 2, blockAdv: -8, damage: 85, guard: "high", hitbox: { x1: 10, x2: 96, y1: 40, y2: 150 }, push: 18, retreat: { from: 1, to: 7, speed: 4 }, lunge: { from: 13, to: 24, speed: 7 }, airBlock: false, airHit: "down", counter: { crumple: 22 } },
-        throw: { name: "巻き投げ", kind: "throw", startup: 5, active: 2, recovery: 22, damage: 120, hitbox: { x1: 0, x2: 60, y1: 0, y2: 150 } },
+        // 前：踏雷肘。弱＝防がれても有利な牽制、中＝相手を端へ運ぶ、強＝当てると位置が入れ替わる（中・強は防がれると反撃される）
+        rushLight: { name: "踏雷肘・刻", kind: "special", startup: 14, active: 3, recovery: 14, hitAdv: 5, blockAdv: 2, damage: 60, guard: "mid", hitbox: { x1: 10, x2: 68, y1: 65, y2: 122 }, push: 22, lunge: { from: 7, to: 14, speed: 7 }, airHit: "stand", counter: { adv: 8 } },
+        rushMedium: { name: "踏雷肘・運", kind: "special", startup: 16, active: 4, recovery: 24, hitAdv: "down", blockAdv: -11, damage: 90, guard: "mid", hitbox: { x1: 10, x2: 68, y1: 65, y2: 122 }, push: 16, lunge: { from: 7, to: 17, speed: 10 }, carry: { push: 190 }, airHit: "down", counter: { down: 15 } },
+        rushHeavy: { name: "踏雷肘・転", kind: "special", startup: 20, active: 4, recovery: 26, hitAdv: "down", blockAdv: -15, damage: 100, guard: "mid", hitbox: { x1: 10, x2: 68, y1: 65, y2: 122 }, push: 16, lunge: { from: 8, to: 21, speed: 11 }, swap: true, airBlock: false, airHit: "down", counter: { crumple: 22 } },
+        // 下：天衝掌。全部、出だしから当たり始めまで無敵。弱＝速い、中＝前へ出て遠めの跳びを落とす、強＝遅いが中攻撃からつながり、高く浮かせる（当たったらジャンプで追いかけて空中コンボ）
+        riseLight: { name: "天衝掌・払", kind: "special", startup: 5, active: 5, recovery: 21, hitAdv: 0, blockAdv: -12, damage: 75, guard: "mid", hitbox: { x1: -12, x2: 54, y1: 70, y2: 200 }, hurtExtend: { x1: 0, x2: 40, y1: 60, y2: 140 }, push: 18, emergeInvincible: 6, airBlock: false, airHit: "stand", counter: { float: 14.5 } },
+        riseMedium: { name: "天衝掌・追", kind: "special", startup: 8, active: 6, recovery: 28, hitAdv: "down", blockAdv: -18, damage: 100, guard: "mid", hitbox: { x1: 0, x2: 84, y1: 75, y2: 232 }, hurtExtend: { x1: 0, x2: 60, y1: 60, y2: 158 }, push: 18, lunge: { from: 3, to: 12, speed: 9 }, emergeInvincible: 9, airBlock: false, airHit: "down", counter: { down: 15 } },
+        riseHeavy: { name: "天衝掌・極", kind: "special", startup: 16, active: 6, recovery: 36, hitAdv: "launch", blockAdv: -30, damage: 100, guard: "mid", hitbox: { x1: -12, x2: 64, y1: 50, y2: 240 }, hurtExtend: { x1: 0, x2: 45, y1: 60, y2: 158 }, push: 18, emergeInvincible: 17, airBlock: false, airHit: "down", counter: { down: 20 }, lunge: { from: 9, to: 16, speed: 4 }, launch: 15, juggle: 4, jumpCancel: true },
+        // 後ろ：退いてから返す技。退いている間は、やられる範囲が体の後ろ半分だけになる。弱＝下がって下段、中＝飛び道具をすり抜けて踏み込む、強＝中段（立ちガードだけで防げる）
+        feintLight: { name: "退き払い", kind: "special", startup: 19, active: 3, recovery: 20, hitAdv: 3, blockAdv: -5, damage: 60, guard: "low", hitbox: { x1: 15, x2: 94, y1: 0, y2: 32 }, push: 18, low: true, retreat: { from: 1, to: 11, speed: 6 }, lunge: { from: 14, to: 20, speed: 7 }, airHit: "stand", counter: { adv: 8 } },
+        feintMedium: { name: "霞抜け", kind: "special", startup: 24, active: 3, recovery: 22, hitAdv: 2, blockAdv: -8, damage: 75, guard: "mid", hitbox: { x1: 15, x2: 70, y1: 80, y2: 130 }, push: 20, retreat: { from: 1, to: 8, speed: 5 }, lunge: { from: 10, to: 24, speed: 10 }, projectileInvincible: 24, airHit: "down", counter: { crumple: 20 } },
+        feintHeavy: { name: "落雷踵", kind: "special", startup: 26, active: 3, recovery: 22, hitAdv: 2, blockAdv: -8, damage: 85, guard: "high", hitbox: { x1: 10, x2: 82, y1: 40, y2: 150 }, push: 18, retreat: { from: 1, to: 11, speed: 4 }, lunge: { from: 15, to: 26, speed: 7 }, airBlock: false, airHit: "down", counter: { crumple: 22 } },
+        // ---- 空中の必殺技（1回のジャンプで1回。後ろ＋必殺技は方向なしと同じ） ----
+        // 方向なし：斜め下へ撃つ。弱＝急な角度、中＝45度くらい、強＝浅い角度で遠くまで
+        airShotLight: { name: "空環気・落", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 55, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 45, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 3.8, fall: 7.2, width: 34, height: 34, spawnX: 34, y: 50 } },
+        airShotMedium: { name: "空環気", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 60, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 45, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 6, fall: 5.6, width: 34, height: 34, spawnX: 40, y: 58 } },
+        airShotHeavy: { name: "空環気・遠", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 65, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 45, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 8, fall: 3.3, width: 34, height: 34, spawnX: 46, y: 66 } },
+        // 前：弱＝攻撃しないで素早く真横へ（相手をすり抜けて裏に回れる。終わると相手の方を向き、空中攻撃を出せる）、中＝真横に突進、強＝斜め下へ突進
+        airRushLight: { name: "空渡り", kind: "special", startup: 3, active: 0, recovery: null, damage: 0, guard: "mid", hitbox: null, push: 0, fly: { from: 3, to: 12, speed: 15 }, airTotal: 14, pass: true },
+        airRushMedium: { name: "空雷肘・運", kind: "special", startup: 14, active: 7, recovery: null, hitAdv: "down", blockAdv: -10, damage: 80, guard: "mid", hitbox: { x1: 5, x2: 66, y1: 55, y2: 115 }, push: 14, fly: { from: 8, to: 20, speed: 11 }, landingLag: 14, carry: { push: 150 }, airHit: "down", counter: { down: 15 } },
+        airRushHeavy: { name: "空雷肘・墜", kind: "special", startup: 13, active: 60, recovery: null, hitAdv: "down", blockAdv: -12, damage: 90, guard: "air", hitbox: { x1: 0, x2: 64, y1: 0, y2: 72 }, push: 16, stall: "stop", dive: { forward: 9, fall: 9 }, landingLag: 18, airBlock: false, airHit: "down", counter: { down: 15 } },
+        // 下：空中の対空。どれも出だしから当たり始めまで無敵で、上へ伸びる。外すと着地の隙が大きい
+        airRiseLight: { name: "空衝掌・払", kind: "special", startup: 5, active: 6, recovery: null, hitAdv: "down", blockAdv: -14, damage: 70, guard: "mid", hitbox: { x1: -12, x2: 54, y1: 50, y2: 190 }, push: 14, stall: "stop", lift: { up: 5, forward: 1 }, emergeInvincible: 6, landingLag: 16, airBlock: false, airHit: "down", counter: { down: 10 } },
+        airRiseMedium: { name: "空衝掌・追", kind: "special", startup: 7, active: 7, recovery: null, hitAdv: "down", blockAdv: -18, damage: 85, guard: "mid", hitbox: { x1: 0, x2: 78, y1: 50, y2: 205 }, push: 14, stall: "stop", lift: { up: 7, forward: 5 }, emergeInvincible: 8, landingLag: 20, airBlock: false, airHit: "down", counter: { down: 15 } },
+        airRiseHeavy: { name: "空衝掌・極", kind: "special", startup: 10, active: 9, recovery: null, hitAdv: "down", blockAdv: -26, damage: 110, guard: "mid", hitbox: { x1: -12, x2: 64, y1: 40, y2: 220 }, push: 14, stall: "stop", lift: { up: 11, forward: 1.5 }, emergeInvincible: 11, landingLag: 26, airBlock: false, airHit: "down", counter: { down: 20 } },
+        throw: { name: "巻き投げ", kind: "throw", startup: 5, active: 2, recovery: 22, damage: 120, hitbox: { x1: 0, x2: 52, y1: 0, y2: 150 } },
       },
     },
   };
