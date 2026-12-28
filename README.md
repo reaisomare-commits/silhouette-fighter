@@ -381,6 +381,7 @@ CPUはプレイヤーと同じキー入力を作るだけで、特別な動き�
 - `src/core/combo.js` … コンボ探し。ゲームの計算で「次に何を押すか」を大量に試し、本当につながる連続技を見つける（CPU も、入力の作り方をここから使う）。
 - `tools/find-combos.js` … コンボ探しを画面なしで行う。`node tools/find-combos.js combos.json` で全部（約8分）、`--only light --gauge 0,1` で一部だけ、`--loops` で永久コンボがないかを調べる。技の数字を変えたら `--data` を付けて探し直す（`src/core/combo-data.js` に、CPU が使う形で書く。古くなるとテストが知らせる）。
 - `src/core/setplay.js`・`tools/find-setplays.js` … セットプレイ探し。相手の起き上がりと、自分が先に動ける場面（弱をガードさせたあとなど12通り）で、攻め方を相手の返し方すべて（ガード・跳ぶ・暴れる・投げ抜け・無敵技など）と戦わせ、読まれても損をしにくい混ぜ方を計算する。`node tools/find-setplays.js`（約20秒）で `src/core/setplay-data.js` に書く。コンボのデータを作り直したあとに行う。
+- `src/core/ai.js`・`tools/ai/` … AIモデルで戦う学習AI（開発中。ゲームの画面ではまだ使わない）。`python3 tools/ai/train.py 保存先 --minutes 20` で学習、`node tools/ai/evaluate.js モデル.bin` で「つよい」との勝率と技の使い方を見る。`--exploit 相手のモデル.bin` で、その相手の弱点だけを狙うAIを育てる。Node と numpy を使う。
 - `src/core/cpu-play.js` … CPU が、見つけたコンボとセットプレイを使うところ。強さごとの使い方は `SKILL` の数字。
 - `src/core/menu.js` … タイトル・モード選択・キャラと強さの選択で、どこを選んでいるか（画面にはさわらない）。
 - `src/core/dummy.js` … 仮の練習相手。プレイヤーと同じキー入力を作って右の相手を動かす。
