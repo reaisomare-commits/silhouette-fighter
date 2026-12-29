@@ -288,6 +288,7 @@
 
   // chain＝連続技（通常技や必殺技からのつなぎ）として出したか
   function startMove(state, f, name, chain = false) {
+    f.stepCancelMove = null;
     record(state, f, name, "uses");
     f.move = name;
     f.moveFrame = 1;
@@ -724,7 +725,9 @@
   // 踏ん張り（ゴウの大張り手）で、攻撃を受け止められる時間か。1回の技で1発だけ
   function armorActive(f) {
     const m = moveData(f);
-    const a = m && (m.armor || (m.kongoArmor && f.kongo > 0 ? { from: 1, to: m.startup - 2 } : null));
+    // 金剛中のジャンプ：1回のジャンプで1発だけ踏ん張る（空中にいる間ずっと。技を出していなくても）
+    if (f.kongo > 0 && BATTLE.kongo.jumpArmor && !f.onGround && !f.jumpArmorUsed && (f.pose === POSE.JUMP || (f.move && moveData(f).recovery === null))) return true;
+    const a = m && (m.armor || (m.kongoArmor && f.kongo > 0 && BATTLE.kongo.reach > 0 ? { from: 1, to: m.startup - 2 } : null));
     return !!(a && !f.armorUsed && f.moveFrame >= a.from && f.moveFrame <= a.to);
   }
 
@@ -1183,6 +1186,7 @@
       if (m.jumpCancel && f.moveLanded && wantJump) {
         // 浮かせた相手を、ジャンプで追いかける（空中コンボ）
         f.buffer = null;
+        f.jumpArmorUsed = false;
         f.move = null;
         f.onGround = false;
         f.crouching = false;
@@ -1251,6 +1255,15 @@
       f.vx = 0;
       f.crouching = next === "crouchLight" || next === "crouchHeavy";
       startMove(state, f, next, true);
+    } else if (f.onGround && stepCancelReady(f) && (wantAttack || wantJump || back || down || (f.buffer && !doubleForward))) {
+      // 踏み込み（ゴウ）は、出だしから止まり際の終わりまで、いつでもほかの行動でキャンセルできる（踏み込みをもう一度は不可）。
+      // ここから出した技が連続技の1発目なら、補正 forwardDash.cancelScale %から始まる（金剛中はなし）
+      f.action = null;
+      f.vx = 0;
+      f.pose = POSE.STAND;
+      f.stepRecovery = false;
+      groundControl();
+      f.stepCancelMove = f.move || null;
     } else if (f.onGround && f.action) {
       // ステップ・ダッシュ・バックステップの最中
       updateAction(f, st, { forward, back, down, jump: wantJump });
@@ -1505,6 +1518,7 @@
   }
   function takeOff(f, st, vx) {
     f.preJump = 0;
+    f.jumpArmorUsed = false;
     f.onGround = false;
     f.crouching = false;
     f.vy = -st.jumpVelocity;
@@ -1518,7 +1532,8 @@
     f.pose = action;
     if (action === POSE.STEP) {
       f.actionTimer = st.forwardDash.frames;
-      f.vx = f.facing * st.forwardDash.speed;
+      // 金剛（ゴウの3ゲージ技）の間は、踏み込みが速く・遠くなる
+      f.vx = Math.round((f.facing * st.forwardDash.speed * (f.kongo > 0 ? BATTLE.kongo.stepSpeed : 100)) / 100);
     } else if (action === POSE.RUN) {
       f.actionTimer = 0; // 走ったフレーム数を数える
       f.vx = f.facing * st.forwardDash.speed;
@@ -1540,6 +1555,7 @@
   // 止まり際（動けない時間）に入る
   function startRecovery(f, frames, keepSpeed, backstep = false) {
     f.backstepRecovery = backstep;
+    f.stepRecovery = f.action === POSE.STEP;
     f.action = POSE.DASH_RECOVERY;
     f.pose = POSE.DASH_RECOVERY;
     f.actionTimer = frames;
@@ -1641,10 +1657,17 @@
     return f.action === POSE.DASH_RECOVERY && f.backstepRecovery;
   }
 
-  // 前ステップの出だしの無敵中か（ゴウの踏み込み。攻撃も投げも当たらない）
+  // 前ステップの出だしの無敵中か（ゴウの踏み込み。攻撃も投げも当たらない）。金剛中は止まり際の終わりまで無敵
   function stepInvincible(f) {
     const fd = CHARACTERS[f.charId].forwardDash;
+    if (f.kongo > 0 && fd.invincible && (f.action === POSE.STEP || (f.action === POSE.DASH_RECOVERY && f.stepRecovery))) return true;
     return f.action === POSE.STEP && !!fd.invincible && fd.frames - f.actionTimer < fd.invincible;
+  }
+
+  // 踏み込みを、いつでもほかの行動でキャンセルできる時間か（ゴウ：forwardDash.cancelAny）
+  function stepCancelReady(f) {
+    const fd = CHARACTERS[f.charId].forwardDash;
+    return !!(fd && fd.cancelAny) && (f.action === POSE.STEP || (f.action === POSE.DASH_RECOVERY && f.stepRecovery));
   }
 
   // 引き技で退いている最中か
@@ -1655,8 +1678,10 @@
 
   function hurtbox(f) {
     if (f.pose === POSE.DOWN || f.pose === POSE.AIR_HIT || f.pose === POSE.THROWN) return null;
-    if (f.pose === POSE.LAUNCH && (f.juggle <= 0 || f.juggleTime <= 0)) return null;
-    if (f.hold) return null; // 闇柱・極に縛られている間は、叩きつけられるまで何も当たらない
+    // 闇柱・極に縛られている間は、叩きつけられるまで何も当たらない（確認版の調整案 BATTLE.holdFollowUp なら当たる。当たると縛りが解けて落ちる）
+    if (f.hold) {
+      if (!BATTLE.holdFollowUp) return null;
+    } else if (f.pose === POSE.LAUNCH && (f.juggle <= 0 || f.juggleTime <= 0)) return null;
     if (burstInvincible(f)) return null;
     if (backstepInvincible(f) || stepInvincible(f) || f.action === POSE.WARP || vanished(f) || superInvincible(f) || holdingSlam(f) || diveInvincible(f) || emergeInvincible(f)) return null;
     const w = CHARACTERS[f.charId].width;
@@ -2584,6 +2609,9 @@
       state.effects.push({ kind: "text", text: "隙狩り！", x: def.x / S, y: def.y / S - 190, life: 45 });
     }
     def.combo += 1;
+    // 踏み込みのキャンセルから出した技（投げも）が1発目なら、補正が forwardDash.cancelScale %から始まる（金剛中はなし）
+    const fd = CHARACTERS[att.charId] && CHARACTERS[att.charId].forwardDash;
+    if (def.combo === 1 && fd && fd.cancelScale && att.stepCancelMove && att.stepCancelMove === name && !(att.kongo > 0)) def.scaleDown += 100 - fd.cancelScale;
     let rate = comboRate(def.combo, def.scaleDown);
     const mv = CHARACTERS[att.charId].moves[name];
     if (mv && mv.hits) {
@@ -2676,6 +2704,7 @@
     // 踏ん張り（ゴウの大張り手）：1発だけ受け止めて、技を止めずに出し続ける（ダメージは受ける。ゲージ技は受け止められない）
     if (!blocked && moveName !== "super" && armorActive(def)) {
       def.armorUsed = true;
+      if (!def.onGround && def.kongo > 0) def.jumpArmorUsed = true;
       record(state, att, moveName, "damage", dealDamage(state, att, def, m.damage, false, moveName));
       state.hitstop = Math.max(state.hitstop, BATTLE.hitstopHit);
       state.effects.push({ kind: "hit", x: fx, y: fy, life: 14 });
@@ -3037,7 +3066,7 @@
       const antiAir = box && moveData(att).antiAir;
       const m = box && moveData(att);
       // 投げ抜けできない投げ（コマンド投げ・金剛中の投げ）は、硬直やダウンが終わってすぐは掴めない（跳べば逃げられる）
-      const noTech = m && (m.noTech || att.kongo > 0);
+      const noTech = m && (m.noTech || (att.kongo > 0 && BATTLE.kongo.reach > 0));
       // 確認版の調整案（BATTLE.preJumpDodge）：投げ抜けできない投げは、ジャンプの踏み切り中の相手を掴めない（跳べば避けられる）
       const untechable = noTech && (def.freeFor < BATTLE.untechableThrowGuard || (BATTLE.preJumpDodge && def.preJump > 0));
       const can = antiAir ? airGrabbable(def) : lock ? lockGrabbable(def) : m && m.hitstunGrab ? hitstunGrabbable(def) : throwable(def) && !untechable;
@@ -3053,6 +3082,11 @@
       return;
     }
     for (const [att, def] of grabs) {
+      // 確認版の調整案（BATTLE.airDropInPlace）：空中投げ（ゴウの空岩落とし）は、一緒に落ちて叩きつけずに、掴んだ所で相手をそのまま下へ落とす
+      if (BATTLE.airDropInPlace && moveData(att).airSlam) {
+        dropThrow(state, att, def, moveData(att), att.move);
+        continue;
+      }
       att.moveHit = true;
       att.grab = { timer: 0, move: att.move, back: att.move === "throw" && fourButtons(att) && !!att.throwBack, y0: att.y };
       att.pose = POSE.THROW;
@@ -3075,12 +3109,38 @@
       def.buffer = null;
       // 掴まれる少し前（投げ抜けの受付と同じフレーム数以内）にU＋Iを押していたら、投げ抜けになる
       // （ガード硬直が終わる頃に投げ返そうとしたら、相手の投げのほうが早かったとき）
-      def.techInput = !moveData(att).noTech && !(att.kongo > 0) && def.throwPressAge <= BATTLE.throwTechWindow;
+      def.techInput = !moveData(att).noTech && !(att.kongo > 0 && BATTLE.kongo.reach > 0) && def.throwPressAge <= BATTLE.throwTechWindow;
       // 相手を自分の目の前に引き寄せる
       const near = ((CHARACTERS[att.charId].width + CHARACTERS[def.charId].width) / 2 + 4) * S;
       def.x = att.x + att.facing * near;
       clampToStage(def);
     }
+  }
+
+  // 空中投げで、掴んだ所から相手を真下へ落とす。投げた側は掴んだ高さからそのまま落ちる（着地硬直は技のもの）
+  function dropThrow(state, att, def, m, name) {
+    att.moveHit = true;
+    att.moveLanded = true;
+    att.vx = 0;
+    att.vy = Math.max(att.vy, 0);
+    record(state, att, name, "hits");
+    record(state, att, name, "damage", dealDamage(state, att, def, m.damage, false, name));
+    def.move = null;
+    def.action = null;
+    def.dive = null;
+    def.floating = false;
+    def.glide = null;
+    def.buffer = null;
+    def.crouching = false;
+    def.pose = POSE.LAUNCH;
+    def.juggle = 0;
+    def.stun = 0;
+    def.onGround = false;
+    def.vx = 0;
+    def.vy = 4 * S;
+    def.scaleDown += BATTLE.throwScale;
+    state.hitstop = Math.max(state.hitstop, BATTLE.hitstopHit);
+    state.effects.push({ kind: "hit", x: def.x / S, y: def.y / S - 60, life: 14 });
   }
 
   // 投げ抜け：両方が離れて、同じだけ動けない（五分）
@@ -3117,7 +3177,7 @@
       if (m.noTech) {
         slamMotion(att, def, name, att.grab.timer / m.hold);
         if (att.grab.timer >= m.hold) finishThrow(state, att, def, m, name);
-      } else if (def.techInput && !(att.kongo > 0) && att.grab.timer <= BATTLE.throwTechWindow) {
+      } else if (def.techInput && !(att.kongo > 0 && BATTLE.kongo.reach > 0) && att.grab.timer <= BATTLE.throwTechWindow) {
         record(state, att, name, "techs");
         throwTech(state, att, def);
       } else if (att.grab.back && att.grab.timer <= BATTLE.throwTechWindow + BATTLE.backThrowFrames) {

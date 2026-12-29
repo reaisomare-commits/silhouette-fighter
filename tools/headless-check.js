@@ -13,6 +13,27 @@ globalThis.SF.characters.BATTLE.preJump = 0;
 // 「地上で空中攻撃を3発受けたらダウン」（BATTLE.airGroundDown）も切る（入っている連続技のデータは ver 0.16.0 の動きで探したもの）
 globalThis.SF.characters.BATTLE.airGroundDown = 0;
 globalThis.SF.characters.BATTLE.trapMid = false; // 罠は ver 0.16.0 と同じ下段で確かめる
+// 確認版4の共通の変更も、このチェックでは ver 0.16.0 の数字に戻す（新しい動きは tools/tuning-check.js で確かめる）
+Object.assign(globalThis.SF.characters.BATTLE, { airDropInPlace: false, holdFollowUp: false });
+globalThis.SF.characters.BATTLE.cancel.cost = 0.5;
+globalThis.SF.characters.BATTLE.kongo.reach = 30;
+globalThis.SF.characters.BATTLE.hyakki.every = 60;
+{
+  // ゴウ・ゲンマの技の数字も ver 0.16.0 に戻す
+  const C = globalThis.SF.characters.CHARACTERS;
+  const g = C.gou4.moves;
+  Object.assign(C.gou4.forwardDash, { invincible: 0, cancelAny: false, cancelScale: 0 });
+  Object.entries({ standLight: 7, crouchLight: 7, standMedium: 10, crouchMedium: 10, standHeavy: 18, crouchHeavy: 13 }).forEach(([k, v]) => (g[k].startup = v));
+  g.standHeavy.armor = { from: 1, to: 16 };
+  g.stompHeavy.startup = 30;
+  Object.assign(C.gou4.backDash, { frames: 10, speed: 4.6, recovery: 14, invincible: 6 });
+  Object.keys(g).forEach((k) => { if (/^(grab|lift|airGrab)(Light|Medium|Heavy)$/.test(k)) g[k].damage -= 50; });
+  const m = C.genma4.moves;
+  delete m.orbLight.projectile.homing;
+  delete m.orbHeavy.projectile.homing;
+  m.pillarHeavy.hold = { frames: 24, rise: 2.5, slam: 16 };
+  for (const k of ["pillarLight", "pillarMedium", "pillarHeavy"]) { m[k].emergeInvincible = m[k].airInvincible; delete m[k].airInvincible; }
+}
 require("../src/core/game.js");
 require("../src/core/dummy.js");
 

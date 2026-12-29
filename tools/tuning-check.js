@@ -171,3 +171,212 @@ for (const dodge of [true, false]) {
 }
 BATTLE.preJumpDodge = true;
 console.log("OK 投げ抜けできない投げと踏み切り: 踏み切り中は岩落としで掴めない（切ると掴める）");
+
+// ---- 確認版4（ゴウ・ゲンマ・共通） ----
+const CH = SF.characters.CHARACTERS;
+// 66（R, 0, R）を入れて、踏み込みが始まった状態にする
+function stepStart(st, f) {
+  const fwd = f.facing === 1 ? B.RIGHT : B.LEFT;
+  for (const k of [fwd, 0, fwd]) G.step(st, [k, 0]);
+  return fwd;
+}
+
+// 8. RCは1ゲージ
+{
+  const st = near(["soma", "soma"], 400);
+  const f = st.fighters[0];
+  f.gauge = 3 * G.GAUGE_FULL;
+  const before = f.gauge;
+  G.step(st, [B.CANCEL, 0]);
+  for (let i = 0; i < 40; i++) G.step(st, [0, 0]);
+  const used = (before - f.gauge) / G.GAUGE_FULL;
+  assert.ok(Math.abs(used - 1) < 0.01, `RCで使うゲージが1本でない（${used}）`);
+  console.log("OK RC: 1ゲージ使う");
+}
+
+// 9. ゴウの66：14Fすべてと止まり際まで、攻撃も投げも当たらない（止まり際は当たる）。どのフレームからでもAでキャンセルでき、66をもう一度は出ない
+{
+  const st = near(["gou4", "soma"], 400);
+  const f = st.fighters[0];
+  const fwd = stepStart(st, f);
+  const inv = [];
+  while (f.action === POSE.STEP) {
+    inv.push(G.hurtbox(f) === null);
+    G.step(st, [0, 0]);
+  }
+  assert.strictEqual(inv.length, CH.gou4.forwardDash.frames);
+  assert.ok(inv.every(Boolean), `66の途中で無敵が切れる（${inv.map(Number).join("")}）`);
+  for (let t = 0; t < CH.gou4.forwardDash.frames + CH.gou4.forwardDash.recovery; t++) {
+    const s2 = near(["gou4", "soma"], 400);
+    const g = s2.fighters[0];
+    stepStart(s2, g);
+    for (let i = 0; i < t; i++) G.step(s2, [0, 0]);
+    if (!g.action) break;
+    G.step(s2, [B.LIGHT, 0]);
+    assert.strictEqual(g.move, "standLight", `66の${t + 1}F目からAが出ない（${g.action}）`);
+  }
+  const s3 = near(["gou4", "soma"], 400);
+  const g3 = s3.fighters[0];
+  stepStart(s3, g3);
+  let restarted = false;
+  let prev = g3.actionTimer;
+  for (const k of [0, fwd, 0, fwd, 0, 0, 0, 0]) {
+    G.step(s3, [k, 0]);
+    if (g3.action === POSE.STEP && g3.actionTimer > prev) restarted = true;
+    prev = g3.action === POSE.STEP ? g3.actionTimer : 99;
+  }
+  assert.ok(!restarted, "66 > 66 が出た");
+
+  console.log("OK ゴウの66: 14Fすべて無敵、どのフレームからでもAでキャンセルできる、66 > 66 は出ない");
+}
+
+// 10. 66キャンセルから当てた技は、補正50%から始まる（投げも）
+function gouDamage(viaStep, button, gap) {
+  const st = near(["gou4", "soma"], gap);
+  const [a, d] = st.fighters;
+  if (viaStep) {
+    stepStart(st, a);
+    G.step(st, [0, 0]);
+  }
+  const h = d.health;
+  G.step(st, [button, 0]);
+  for (let i = 0; i < 90; i++) G.step(st, [0, 0]);
+  return h - d.health;
+}
+{
+  const plain = gouDamage(false, B.LIGHT, 60);
+  const step = gouDamage(true, B.LIGHT, 85);
+  assert.ok(plain > 0 && step > 0, `Aが当たらない（${plain} / ${step}）`);
+  assert.ok(Math.abs(step - plain / 2) <= 1, `66キャンセルのA：${step}（ふつう ${plain}）`);
+  const tp = gouDamage(false, B.SPECIAL | B.LIGHT, 55);
+  const ts = gouDamage(true, B.SPECIAL | B.LIGHT, 80);
+  assert.ok(tp > 0 && ts > 0, `SA5が決まらない（${tp} / ${ts}）`);
+  assert.ok(Math.abs(ts - tp / 2) <= 1, `66キャンセルのSA5：${ts}（ふつう ${tp}）`);
+  console.log(`OK 66キャンセルの補正: A ${plain}→${step}、SA5（岩落とし・小） ${tp}→${ts}`);
+}
+
+// 11. ゴウのコマンド投げ +50、通常技の発生
+{
+  const m = CH.gou4.moves;
+  assert.deepStrictEqual([m.grabLight, m.grabMedium, m.grabHeavy, m.liftLight, m.liftMedium, m.liftHeavy, m.airGrabLight, m.airGrabMedium, m.airGrabHeavy].map((x) => x.damage), [210, 240, 270, 180, 200, 220, 170, 190, 210]);
+  assert.deepStrictEqual(["standLight", "crouchLight", "standMedium", "crouchMedium", "standHeavy", "crouchHeavy"].map((k) => m[k].startup), [8, 8, 12, 12, 21, 16]);
+  console.log("OK ゴウの数字: コマンド投げ+50、通常技の発生 A/A2 8・B/B2 12・C 21・C2 16");
+}
+
+// 12. 空中投げ：掴んだ所で相手が真下へ落ちてダウン。ゴウはそのまま落ちる（一緒に落ちない）
+{
+  let ok = false;
+  for (let t = 4; t < 30 && !ok; t++) {
+    const st = near(["gou4", "soma"], 40);
+    const [a, d] = st.fighters;
+    const h = d.health;
+    let caughtY = null;
+    for (let i = 0; i < 120; i++) {
+      G.step(st, [i === 0 ? B.JUMP : i === t ? B.SPECIAL | B.LIGHT : 0, i === 0 ? B.JUMP : 0]);
+      if (caughtY === null && d.health < h) {
+        caughtY = d.y;
+        assert.ok(!a.grab, "空中投げで掴んだまま");
+        assert.ok(!d.onGround && d.pose === POSE.LAUNCH, `相手が落ちない（${d.pose}）`);
+      }
+    }
+    if (caughtY !== null) {
+      assert.ok(d.pose === POSE.DOWN || d.onGround, "相手がダウンしない");
+      assert.ok(h - d.health >= 150, `ダメージ ${h - d.health}`);
+      ok = true;
+    }
+  }
+  assert.ok(ok, "空中投げが決まらない");
+  console.log("OK 空中投げ: 掴んだ所で相手を真下へ落とす（ダメージは掴んだときに入る）");
+}
+
+// 13. 金剛（ゴウの3G）：66が速く長く、止まり際まで無敵。ジャンプ中に1発だけ踏ん張る。投げは伸びない・抜けられる
+{
+  const dist = (kongo) => {
+    const st = near(["gou4", "soma"], 500);
+    const f = st.fighters[0];
+    if (kongo) f.kongo = 300;
+    stepStart(st, f);
+    const x = f.x;
+    const inv = [];
+    while (f.action) {
+      inv.push(G.hurtbox(f) === null);
+      G.step(st, [0, 0]);
+    }
+    return { d: (f.x - x) / S, inv };
+  };
+  const n = dist(false);
+  const k = dist(true);
+  assert.ok(k.d > n.d * 1.2, `金剛中の66が遠くならない（${n.d} → ${k.d}）`);
+  assert.ok(k.inv.every(Boolean), "金剛中の66の止まり際に無敵がない");
+  assert.ok(!n.inv.every(Boolean), "ふつうの66の止まり際まで無敵");
+  // ジャンプ中の踏ん張り：ソウマのBを受けても空中でやられない（1発だけ）。金剛なしならやられる
+  const air = (kongo) => {
+    const st = near(["gou4", "soma"], 150);
+    const [a] = st.fighters;
+    if (kongo) a.kongo = 300;
+    const poses = [];
+    for (let i = 0; i < 70; i++) {
+      const h = a.health;
+      G.step(st, [i === 0 ? B.JUMP | B.RIGHT : 0, i >= 5 && i % 2 ? B.MEDIUM : 0]);
+      if (a.health < h) poses.push(a.pose);
+    }
+    return poses;
+  };
+  const p0 = air(false);
+  const p1 = air(true);
+  assert.strictEqual(p0[0], POSE.AIR_HIT, `金剛なしのジャンプ：${p0}`);
+  assert.strictEqual(p1[0], POSE.JUMP, `金剛中のジャンプで踏ん張らない：${p1}`);
+  const hit = p1.length > 1;
+  console.log(`OK 金剛: 66が ${n.d.toFixed(0)}→${k.d.toFixed(0)}px、止まり際まで無敵、ジャンプ中に1発踏ん張る（2発目で${hit ? "やられる" : "やられない"}）`);
+}
+
+// 14. ゲンマ：SA5/SC5 は相手を緩く追う。闇柱は空中の攻撃だけ当たらない。百鬼門は40Fごと
+{
+  const gm = CH.genma4.moves;
+  assert.ok(gm.orbLight.projectile.homing && gm.orbHeavy.projectile.homing, "SA5/SC5 がサーチしない");
+  for (const k of ["pillarLight", "pillarMedium", "pillarHeavy"]) assert.ok(gm[k].airInvincible && !gm[k].emergeInvincible, `${k} の無敵`);
+  assert.strictEqual(BATTLE.hyakki.every, 40);
+  // 地上の相手に向けた玉が、相手が少し下がっても追う：弾の y が相手の方へ曲がるかを、ジャンプした相手で見る
+  const st = near(["genma4", "soma"], 300);
+  const [a, d] = st.fighters;
+  let bent = false;
+  for (let i = 0; i < 60; i++) {
+    G.step(st, [i === 0 ? B.SPECIAL | B.LIGHT : 0, i === 4 ? B.JUMP : 0]);
+    const p = st.projectiles.find((q) => q.owner === 0 || q.owner === a || q.ownerIndex === 0) || st.projectiles[0];
+    if (p && p.vy && p.vy < 0) bent = true;
+  }
+  assert.ok(bent, "SA5がジャンプした相手の方へ曲がらない");
+  console.log("OK ゲンマ: SA5/SC5 が緩く追う、闇柱は対空の無敵だけ、百鬼門は40Fごと");
+}
+
+// 15. SC2（闇柱・極）で縛った相手に追撃が当たる。当たると縛りが解ける
+{
+  let ok = false;
+  for (let t = 1; t < 60 && !ok; t++) {
+    const st = near(["genma4", "soma"], 90);
+    const [a, d] = st.fighters;
+    a.gauge = 3 * G.GAUGE_FULL;
+    let held = false;
+    for (let i = 0; i < 200; i++) {
+      G.step(st, [i === 0 ? B.SPECIAL | B.DOWN | B.HEAVY : 0, 0]);
+      if (d.hold) held = true;
+      if (held && d.hold) break;
+    }
+    if (!held) break;
+    for (let i = 0; i < t; i++) G.step(st, [0, 0]);
+    if (!d.hold) continue;
+    const c = d.combo;
+    let pressed = false;
+    for (let i = 0; i < 40 && d.combo === c; i++) {
+      const free = G.isFree(a) && !pressed;
+      G.step(st, [free ? B.SPECIAL | B.LIGHT : 0, 0]);
+      if (a.move === "orbLight") pressed = true;
+    }
+    if (d.combo > c) {
+      assert.ok(!d.hold, "当たっても縛りが解けない");
+      ok = true;
+    }
+  }
+  assert.ok(ok, "縛った相手に SA5 が当たらない");
+  console.log("OK SC2の縛り: 縛っている間に SA5 が当たり、縛りが解ける");
+}
