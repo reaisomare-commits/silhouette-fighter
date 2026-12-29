@@ -7,6 +7,11 @@ require("../src/core/constants.js");
 require("../src/core/rng.js");
 require("../src/core/input.js");
 require("../src/core/characters.js");
+// 確認版のジャンプの踏み切り（BATTLE.preJump）は、このチェックでは切る（ジャンプのフレームを数える確かめが多いため）。
+// 踏み切りの動きは tools/tuning-check.js で確かめる
+globalThis.SF.characters.BATTLE.preJump = 0;
+// 「地上で空中攻撃を3発受けたらダウン」（BATTLE.airGroundDown）も切る（入っている連続技のデータは ver 0.16.0 の動きで探したもの）
+globalThis.SF.characters.BATTLE.airGroundDown = 0;
 require("../src/core/game.js");
 require("../src/core/dummy.js");
 

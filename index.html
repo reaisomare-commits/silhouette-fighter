@@ -43,7 +43,9 @@
     <div id="tuning" style="font-size:14px;background:#2a1c10;border:1px solid #c56a1c;border-radius:6px;padding:6px 12px;">
       <b style="color:#ffd8a0">確認版（本番ではありません）</b>　調整案：
       <label><input type="checkbox" id="tune-wakeupAct" /> 起き上がった1フレーム目から、すべての行動が出せる</label>
-      <span style="color:#999">（外すと ver 0.16.0 と同じ。試合中に切り替えてもすぐ効きます）</span>
+      <label><input type="checkbox" id="tune-airGroundDown" data-on="3" /> 地上で空中攻撃を3発受けたら、3発目でダウン（浮くので追撃はできる）</label>
+      <label><input type="checkbox" id="tune-preJump" data-on="3" /> ジャンプの踏み切り3F（その間は地上で立ち。投げは投げ抜けできる）</label>
+      <span style="color:#999">（どれも外すと ver 0.16.0 と同じ。試合中に切り替えてもすぐ効きます）</span>
     </div>
     <p>画面をクリックしてから操作してください。操作のしかたは「資料」で見られます（試合中も Esc →「資料を見る」）。M キーで音のオン／オフ。</p>
     <div id="records" class="page" hidden>
@@ -153,11 +155,14 @@
         const B = SF.characters.BATTLE;
         for (const box of document.querySelectorAll("#tuning input[type=checkbox]")) {
           const key = box.id.replace("tune-", "");
+          // 数字の案（data-on）は、チェックで その数字、外すと 0
+          const on = box.dataset.on !== undefined ? Number(box.dataset.on) : true;
+          const off = box.dataset.on !== undefined ? 0 : false;
           const saved = localStorage.getItem("tune." + key);
-          if (saved !== null) B[key] = saved === "1";
+          if (saved !== null) B[key] = saved === "1" ? on : off;
           box.checked = !!B[key];
           box.addEventListener("change", () => {
-            B[key] = box.checked;
+            B[key] = box.checked ? on : off;
             localStorage.setItem("tune." + key, box.checked ? "1" : "0");
             box.blur(); // チェックにキー操作が取られないように
           });

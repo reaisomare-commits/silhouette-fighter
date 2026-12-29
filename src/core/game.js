@@ -266,7 +266,8 @@
       f.pose !== POSE.LAUNCH &&
       f.pose !== POSE.AIR_HIT &&
       f.pose !== POSE.THROWN &&
-      !f.action
+      !f.action &&
+      !(f.preJump > 0)
     );
   }
 
@@ -1102,6 +1103,9 @@
       f.wokeAt = state.frame; // 起き上がったフレーム（罠の調整案で使う）
     }
 
+    // 踏み切りの間に攻撃を受けた・掴まれた・ゲージ技などで止められたら、ジャンプは出ない
+    if (f.preJump > 0 && (f.stun > 0 || f.move || f.action || f.grab || f.cancelling || f.pose !== POSE.STAND)) f.preJump = 0;
+
     if (f.move === "burst") {
       // バースト：その場で光る。空中なら終わるまで浮いている
       f.vx = 0;
@@ -1250,6 +1254,11 @@
     } else if (f.onGround && f.action) {
       // ステップ・ダッシュ・バックステップの最中
       updateAction(f, st, { forward, back, down, jump: wantJump });
+    } else if (f.onGround && f.preJump > 0) {
+      // 踏み切りの最中（確認版の調整案）。終わったら跳ぶ
+      f.vx = 0;
+      f.preJump -= 1;
+      if (f.preJump === 0) takeOff(f, st, f.preJumpVx);
     } else if (f.onGround) {
       groundControl();
     } else if (f.buffer === "super" && CHARACTERS[f.charId].moves.super && CHARACTERS[f.charId].moves.super.buff) {
@@ -1352,12 +1361,8 @@
         // ジャンプは押した瞬間だけ（押しっぱなしで連続ジャンプしない）
         // 方向キーを押していれば斜めに跳ぶ
         f.buffer = null;
-        f.onGround = false;
         f.crouching = false;
-        f.vy = -st.jumpVelocity;
-        f.vx = forward ? f.facing * st.jumpForward : back ? -f.facing * st.jumpForward : 0;
-        f.pose = POSE.JUMP;
-        f.floatLeft = st.float ? st.float.frames : 0;
+        startJump(f, st, forward ? f.facing * st.jumpForward : back ? -f.facing * st.jumpForward : 0);
       } else if (SUPERS4.includes(wantAttack)) {
         startSuper4(state, f, wantAttack);
       } else if (wantAttack === "super") {
@@ -1486,6 +1491,28 @@
   }
 
   // ステップ・ダッシュ・バックステップを始める
+  // ジャンプを始める。BATTLE.preJump（確認版の調整案）が1以上なら、まずそのフレーム数だけ地上で立ったまま踏み切る（踏み切り）。
+  // 踏み切りの間は地上の立ち状態なので、地上の攻撃・罠・投げが当たる（ふつうの投げは投げ抜けできる）。ガードや別の行動はできない
+  function startJump(f, st, vx) {
+    if (BATTLE.preJump > 0) {
+      f.preJump = BATTLE.preJump;
+      f.preJumpVx = vx;
+      f.vx = 0;
+      f.pose = POSE.STAND;
+      return;
+    }
+    takeOff(f, st, vx);
+  }
+  function takeOff(f, st, vx) {
+    f.preJump = 0;
+    f.onGround = false;
+    f.crouching = false;
+    f.vy = -st.jumpVelocity;
+    f.vx = vx;
+    f.pose = POSE.JUMP;
+    f.floatLeft = st.float ? st.float.frames : 0;
+  }
+
   function startAction(f, action, st) {
     f.action = action;
     f.pose = action;
@@ -1556,11 +1583,7 @@
         // 走りながら前ジャンプ
         f.buffer = null;
         f.action = null;
-        f.onGround = false;
-        f.vy = -st.jumpVelocity;
-        f.vx = f.facing * st.jumpForward;
-        f.pose = POSE.JUMP;
-        f.floatLeft = st.float ? st.float.frames : 0;
+        startJump(f, st, f.facing * st.jumpForward);
       } else if (canStop && (!forward || down)) {
         // 前を離したらブレーキをかけながら止まる
         startRecovery(f, st.forwardDash.recovery, true);
@@ -2695,6 +2718,14 @@
       record(state, att, moveName, "damage", dealDamage(state, att, def, damage, backstepPunishable(def), moveName));
       const juggled = def.pose === POSE.LAUNCH; // 浮かされていたところに当たった（次の着地でダウン）
       const juggleLeft = juggled ? def.juggle - (echo ? 0 : 1) : 0; // このあとまだ何発当たるか
+      // 確認版の調整案（BATTLE.airGroundDown）：1つの連続技の中で、地上にいるときに空中攻撃（空中の必殺技・空中から撃った飛び道具も）を
+      // この回数受けたら、その1発でダウンする（低く浮くので追撃はできるが、同じ所に戻ってくり返すことはできない）
+      if (def.combo === 1) def.airGroundHits = 0;
+      let forcedDown = false;
+      if (BATTLE.airGroundDown > 0 && air && def.onGround && !juggled && def.health > 0) {
+        def.airGroundHits = (def.airGroundHits || 0) + 1;
+        forcedDown = def.airGroundHits >= BATTLE.airGroundDown;
+      }
       def.juggle = 0;
       def.glide = null;
       def.hold = null;
@@ -2778,7 +2809,7 @@
         def.vy = -5 * S;
         def.vx = dir * 2 * S;
         if (fourButtons(def) && m.airHit) tumble(att, def, m, dir, proj);
-      } else if (def.health === 0 || (hitAdv === "down" && !(ch && ch.crumple))) {
+      } else if (def.health === 0 || ((hitAdv === "down" || forcedDown) && !(ch && ch.crumple))) {
         if (fourButtons(def) && m.airHit) {
           // すぐには倒れず、低く浮いてからダウンする
           def.pose = POSE.LAUNCH;
