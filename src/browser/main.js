@@ -24,6 +24,8 @@
   const menu = SF.menu.createMenu(loadUnlocked());
   const sound = SF.sound.createSound();
   const canvas = document.getElementById("screen");
+  // スマホ・タブレットの画面ボタン（タッチできる端末だけ出す）
+  const touch = SF.touch.createTouch();
 
   // ---- キーコンフィグ：割り当てはこのブラウザ（localStorage）に保存する ----
   const KC = SF.keyconfig;
@@ -285,6 +287,9 @@
     if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && SF.menu.unlock(menu)) onUnlock();
   });
 
+  // iPhone は、指を離したときでないと音を出せないことがある
+  root.addEventListener("touchend", () => sound.unlock(), { passive: true });
+
   root.addEventListener("keydown", (e) => {
     sound.unlock();
     const action = MENU_KEYS[e.code];
@@ -358,7 +363,7 @@
   const info = { updatesPerSec: 0, drawsPerSec: 0, input: 0, seed, sideLabels: ["", ""], opponentLabel: "", showBoxes, overlay: null };
 
   function stepBattle() {
-    input = keyboard.read();
+    input = keyboard.read() | touch.read();
     const inputs = [0, 1].map((i) => {
       if (cpus[i]) {
         if (i === 1 && useDummy) return SF.dummy.input(dummy, state, 1);
@@ -387,6 +392,8 @@
   }
 
   function frame(now) {
+    // 画面ボタン：試合を操作しているときは試合のボタン、それ以外（メニュー・一時停止・資料）はメニューのボタン
+    touch.setMode(scene === "battle" && !overlay ? "battle" : "menu");
     accumulator += now - lastTime;
     lastTime = now;
 
@@ -395,7 +402,10 @@
       tick++;
       // 一時停止中は試合を進めない（試合終了のメニューは、後ろで決着の場面を進めたままにする）
       if (scene === "battle" && !(overlay && overlay.kind === "pause")) stepBattle();
-      else keyboard.read();
+      else {
+        keyboard.read();
+        touch.read();
+      }
       if (scene === "menu") SF.menu.tick(menu); // タイトル画面の夕日を進める
       accumulator -= STEP_MS;
       steps++;
