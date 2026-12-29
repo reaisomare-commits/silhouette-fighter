@@ -40,6 +40,11 @@
   </head>
   <body>
     <canvas id="screen" width="960" height="540"></canvas>
+    <div id="tuning" style="font-size:14px;background:#2a1c10;border:1px solid #c56a1c;border-radius:6px;padding:6px 12px;">
+      <b style="color:#ffd8a0">確認版（本番ではありません）</b>　調整案：
+      <label><input type="checkbox" id="tune-wakeupAct" /> 起き上がった1フレーム目から、すべての行動が出せる</label>
+      <span style="color:#999">（外すと ver 0.16.0 と同じ。試合中に切り替えてもすぐ効きます）</span>
+    </div>
     <p>画面をクリックしてから操作してください。操作のしかたは「資料」で見られます（試合中も Esc →「資料を見る」）。M キーで音のオン／オフ。</p>
     <div id="records" class="page" hidden>
       <h2>自動対戦と記録</h2>
@@ -142,5 +147,22 @@
     <script src="src/browser/autobattle-page.js"></script>
     <script src="src/browser/learn-page.js"></script>
     <script src="src/browser/main.js"></script>
+    <script>
+      // 確認版の調整案のスイッチ。選んだものはブラウザに覚える
+      (function () {
+        const B = SF.characters.BATTLE;
+        for (const box of document.querySelectorAll("#tuning input[type=checkbox]")) {
+          const key = box.id.replace("tune-", "");
+          const saved = localStorage.getItem("tune." + key);
+          if (saved !== null) B[key] = saved === "1";
+          box.checked = !!B[key];
+          box.addEventListener("change", () => {
+            B[key] = box.checked;
+            localStorage.setItem("tune." + key, box.checked ? "1" : "0");
+            box.blur(); // チェックにキー操作が取られないように
+          });
+        }
+      })();
+    </script>
   </body>
 </html>

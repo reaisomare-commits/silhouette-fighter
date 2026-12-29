@@ -1087,6 +1087,21 @@
     const doubleForward = f.buffer === "dashForward";
     const doubleBack = f.buffer === "dashBack";
 
+    // 起き上がり（確認版の調整案）：BATTLE.wakeupAct なら、起き上がったフレームにそのまま動ける（技・ジャンプ・ステップが1フレーム目から出る）。
+    // 前は、起き上がったフレームは立つだけで、動けるのは次のフレームからだった
+    if (BATTLE.wakeupAct && f.pose === POSE.DOWN && f.health > 0 && f.downTimer <= 1) {
+      f.downFrame += 1;
+      f.downTimer = 0;
+      f.vx = 0;
+      f.crouching = false;
+      f.pose = POSE.STAND;
+      f.combo = 0;
+      f.comboDamage = 0;
+      f.tumbles = 0;
+      f.scaleDown = 0;
+      f.wokeAt = state.frame; // 起き上がったフレーム（罠の調整案で使う）
+    }
+
     if (f.move === "burst") {
       // バースト：その場で光る。空中なら終わるまで浮いている
       f.vx = 0;

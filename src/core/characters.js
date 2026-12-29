@@ -629,6 +629,8 @@
     hitstop4: { hit: [10, 13, 16], hitSpecial: 15, block: [7, 9, 11], blockSpecial: 10, counter: 8 },
     counterRate: 120, // カウンターヒットのダメージ（%）
     glideFrames: 16, // 相手を運ぶ技・位置が入れ替わる技の、動ききるまでの時間（F）
+    // ---- 確認版の調整案（本番の数字ではない。false / 0 で前と同じ） ----
+    wakeupAct: true, // 起き上がったフレームから、すべての行動を出せる
     downFrames: 50, // ダウンしてから起き上がるまで（F、この間は攻撃が当たらない）
     introFrames: 100, // ラウンド開始の表示の時間（F）
     roundEndFrames: 150, // KO・時間切れの表示の時間（F）
