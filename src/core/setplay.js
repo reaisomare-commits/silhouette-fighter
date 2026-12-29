@@ -92,7 +92,7 @@
   function advantage({ chars, where, id }) {
     const s = advantagesOf(chars[0])[id];
     const st = G.createGame(1, chars, { intro: false, training: true });
-    // 跳ぶ場面は、ジャンプの踏み切り（確認版の BATTLE.preJump）の分だけ遅らせて技を出す。
+    // 跳ぶ場面は、ジャンプの踏み切り（BATTLE.preJump）の分だけ遅らせて技を出す。
     // 踏み切りの間に相手がガードの向きへ下がるので、そのぶん近くから跳ぶ（1Fにつき5ピクセル）
     const pre = SF.characters.BATTLE.preJump || 0;
     place(st, where, s.jump ? s.gap - 5 * pre : s.gap);

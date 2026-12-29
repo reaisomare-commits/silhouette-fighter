@@ -1091,7 +1091,7 @@
     const doubleForward = f.buffer === "dashForward";
     const doubleBack = f.buffer === "dashBack";
 
-    // 起き上がり（確認版の調整案）：BATTLE.wakeupAct なら、起き上がったフレームにそのまま動ける（技・ジャンプ・ステップが1フレーム目から出る）。
+    // 起き上がり（ver 0.17.0 の調整）：BATTLE.wakeupAct なら、起き上がったフレームにそのまま動ける（技・ジャンプ・ステップが1フレーム目から出る）。
     // 前は、起き上がったフレームは立つだけで、動けるのは次のフレームからだった
     if (BATTLE.wakeupAct && f.pose === POSE.DOWN && f.health > 0 && f.downTimer <= 1) {
       f.downFrame += 1;
@@ -1268,7 +1268,7 @@
       // ステップ・ダッシュ・バックステップの最中
       updateAction(f, st, { forward, back, down, jump: wantJump });
     } else if (f.onGround && f.preJump > 0) {
-      // 踏み切りの最中（確認版の調整案）。終わったら跳ぶ
+      // 踏み切りの最中（ver 0.17.0 の調整）。終わったら跳ぶ
       f.vx = 0;
       f.preJump -= 1;
       if (f.preJump === 0) takeOff(f, st, f.preJumpVx);
@@ -1504,7 +1504,7 @@
   }
 
   // ステップ・ダッシュ・バックステップを始める
-  // ジャンプを始める。BATTLE.preJump（確認版の調整案）が1以上なら、まずそのフレーム数だけ地上で立ったまま踏み切る（踏み切り）。
+  // ジャンプを始める。BATTLE.preJump（ver 0.17.0 の調整）が1以上なら、まずそのフレーム数だけ地上で立ったまま踏み切る（踏み切り）。
   // 踏み切りの間は地上の立ち状態なので、地上の攻撃・罠・投げが当たる（ふつうの投げは投げ抜けできる）。ガードや別の行動はできない
   function startJump(f, st, vx) {
     if (BATTLE.preJump > 0) {
@@ -1678,7 +1678,7 @@
 
   function hurtbox(f) {
     if (f.pose === POSE.DOWN || f.pose === POSE.AIR_HIT || f.pose === POSE.THROWN) return null;
-    // 闇柱・極に縛られている間は、叩きつけられるまで何も当たらない（確認版の調整案 BATTLE.holdFollowUp なら当たる。当たると縛りが解けて落ちる）
+    // 闇柱・極に縛られている間は、叩きつけられるまで何も当たらない（ver 0.17.0 の調整 BATTLE.holdFollowUp なら当たる。当たると縛りが解けて落ちる）
     if (f.hold) {
       if (!BATTLE.holdFollowUp) return null;
     } else if (f.pose === POSE.LAUNCH && (f.juggle <= 0 || f.juggleTime <= 0)) return null;
@@ -2568,7 +2568,7 @@
     if (!ready || !def.holdBack) return false;
     // 影重ね：本人と影の下段と中段がほとんど同時に来たら、しゃがみと立ちを替えるのが間に合わない
     if (def.guardAge < BATTLE.echo.mixup && guardHeight(m) && guardHeight(m) !== def.guardKind && att && (att.echo || isEcho(att))) return false;
-    // 確認版の調整案（BATTLE.trapMid）：罠（ゲンマの呪縛陣）は下段ではなく、立ち・しゃがみどちらでも防げる
+    // ver 0.17.0 の調整（BATTLE.trapMid）：罠（ゲンマの呪縛陣）は下段ではなく、立ち・しゃがみどちらでも防げる
     if (BATTLE.trapMid && m.projectile && m.projectile.trap) return true;
     if (m.guard === "low") return def.holdDown; // 下段はしゃがみガードだけ
     if (m.guard === "air" || m.guard === "high") return !def.holdDown; // 空中攻撃と中段技は立ちガードだけ
@@ -2749,7 +2749,7 @@
       record(state, att, moveName, "damage", dealDamage(state, att, def, damage, backstepPunishable(def), moveName));
       const juggled = def.pose === POSE.LAUNCH; // 浮かされていたところに当たった（次の着地でダウン）
       const juggleLeft = juggled ? def.juggle - (echo ? 0 : 1) : 0; // このあとまだ何発当たるか
-      // 確認版の調整案（BATTLE.airGroundDown）：1つの連続技の中で、地上にいるときに空中攻撃（空中の必殺技・空中から撃った飛び道具も）を
+      // ver 0.17.0 の調整（BATTLE.airGroundDown）：1つの連続技の中で、地上にいるときに空中攻撃（空中の必殺技・空中から撃った飛び道具も）を
       // この回数受けたら、その1発でダウンする（低く浮くので追撃はできるが、同じ所に戻ってくり返すことはできない）
       if (def.combo === 1) def.airGroundHits = 0;
       let forcedDown = false;
@@ -3067,7 +3067,7 @@
       const m = box && moveData(att);
       // 投げ抜けできない投げ（コマンド投げ・金剛中の投げ）は、硬直やダウンが終わってすぐは掴めない（跳べば逃げられる）
       const noTech = m && (m.noTech || (att.kongo > 0 && BATTLE.kongo.reach > 0));
-      // 確認版の調整案（BATTLE.preJumpDodge）：投げ抜けできない投げは、ジャンプの踏み切り中の相手を掴めない（跳べば避けられる）
+      // ver 0.17.0 の調整（BATTLE.preJumpDodge）：投げ抜けできない投げは、ジャンプの踏み切り中の相手を掴めない（跳べば避けられる）
       const untechable = noTech && (def.freeFor < BATTLE.untechableThrowGuard || (BATTLE.preJumpDodge && def.preJump > 0));
       const can = antiAir ? airGrabbable(def) : lock ? lockGrabbable(def) : m && m.hitstunGrab ? hitstunGrabbable(def) : throwable(def) && !untechable;
       if (box && body && can && overlap(box, body)) grabs.push([att, def]);
@@ -3082,7 +3082,7 @@
       return;
     }
     for (const [att, def] of grabs) {
-      // 確認版の調整案（BATTLE.airDropInPlace）：空中投げ（ゴウの空岩落とし）は、一緒に落ちて叩きつけずに、掴んだ所で相手をそのまま下へ落とす
+      // ver 0.17.0 の調整（BATTLE.airDropInPlace）：空中投げ（ゴウの空岩落とし）は、一緒に落ちて叩きつけずに、掴んだ所で相手をそのまま下へ落とす
       if (BATTLE.airDropInPlace && moveData(att).airSlam) {
         dropThrow(state, att, def, moveData(att), att.move);
         continue;

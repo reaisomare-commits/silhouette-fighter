@@ -458,8 +458,8 @@
       gravity: 0.8,
       landingLag: 5,
       // 踏み込み（約58ピクセル）。踏み込んでいる間は飛び道具に当たらない
-      forwardDash: { type: "step", frames: 14, speed: 4.15, recovery: 8, invincible: 14, projectileInvincible: 14, cancelAny: true, cancelScale: 50 }, // 確認版：14Fすべて無敵、いつでもキャンセル（踏み込みをもう一度は不可）、キャンセルから出した技は補正50%から
-      backDash: { frames: 14, speed: 5.2, recovery: 12, invincible: 14 }, // 約73ピクセル。確認版：前は 10F・約46ピクセル・無敵6F（SC4を見てから44で避けられるように）
+      forwardDash: { type: "step", frames: 14, speed: 4.15, recovery: 8, invincible: 14, projectileInvincible: 14, cancelAny: true, cancelScale: 50 }, // ver 0.17.0：14Fすべて無敵、いつでもキャンセル（踏み込みをもう一度は不可）、キャンセルから出した技は補正50%から
+      backDash: { frames: 14, speed: 5.2, recovery: 12, invincible: 14 }, // 約73ピクセル。ver 0.17.0：前は 10F・約46ピクセル・無敵6F（SC4を見てから44で避けられるように）
       health: 1300,
       lightChainMax: 1,
       specials: { neutral: "grab", forward: "rush", down: "lift", back: "stomp" },
@@ -561,10 +561,10 @@
         walkLight: { name: "影渡り・前", kind: "special", startup: 15, active: 3, recovery: 12, hitAdv: 2, blockAdv: 1, damage: 60, guard: "mid", hitbox: { x1: 10, x2: 62, y1: 70, y2: 125 }, push: 18, teleport: { to: "front", mark: 2, at: 11 }, airHit: "stand", counter: { adv: 6 } },
         walkMedium: { name: "影渡り・裏", kind: "special", startup: 20, active: 3, recovery: 24, hitAdv: "down", blockAdv: -10, damage: 80, guard: "mid", hitbox: { x1: 10, x2: 80, y1: 60, y2: 130 }, push: 16, teleport: { to: "back", mark: 2, at: 14 }, fall: "slow", airHit: "down", counter: { down: 15 } },
         walkHeavy: { name: "影渡り・天", kind: "special", startup: 24, active: 60, recovery: null, hitAdv: "down", blockAdv: -12, damage: 90, guard: "high", hitbox: { x1: -10, x2: 60, y1: -10, y2: 50 }, push: 16, teleport: { to: "above", mark: 2, at: 16 }, stall: "stop", dive: { forward: 0, fall: 11 }, landingLag: 18, airBlock: false, airHit: "down", counter: { down: 15 } },
-        // 下：闇柱。出だしから当たり始めまで、空中の相手の攻撃が当たらない（確認版：前は全部に無敵）。弱＝目の前、中＝少し先の門から、強＝遅いが中からつながり、当てた相手を縛って地面へ叩き落とす
+        // 下：闇柱。出だしから当たり始めまで、空中の相手の攻撃が当たらない（ver 0.17.0：前は全部に無敵）。弱＝目の前、中＝少し先の門から、強＝遅いが中からつながり、当てた相手を縛って地面へ叩き落とす
         pillarLight: { name: "闇柱・速", kind: "special", startup: 5, active: 5, recovery: 22, hitAdv: "down", blockAdv: -14, damage: 70, guard: "mid", hitbox: { x1: -10, x2: 60, y1: 60, y2: 210 }, hurtExtend: { x1: 0, x2: 30, y1: 40, y2: 150 }, push: 16, airInvincible: 6, airBlock: false, fall: "slow", airHit: "down", counter: { down: 10 } },
         pillarMedium: { name: "闇柱・遠", kind: "special", startup: 9, active: 6, recovery: 28, hitAdv: "down", blockAdv: -18, damage: 90, guard: "mid", hitbox: { x1: 50, x2: 130, y1: 0, y2: 230 }, hurtExtend: { x1: 0, x2: 30, y1: 40, y2: 160 }, push: 16, airInvincible: 10, airBlock: false, fall: "slow", airHit: "down", counter: { down: 15 } },
-        pillarHeavy: { name: "闇柱・極", kind: "special", startup: 15, active: 6, recovery: 36, hitAdv: "down", blockAdv: -28, damage: 100, guard: "mid", hitbox: { x1: -10, x2: 70, y1: 0, y2: 240 }, hurtExtend: { x1: 0, x2: 40, y1: 60, y2: 160 }, push: 10, airInvincible: 16, airBlock: false, airHit: "down", hold: { frames: 60, rise: 1, slam: 16 }, counter: { down: 20 } }, // 確認版：縛り 24F→60F（同じ高さ）。ゲンマが動けるようになってから約15F縛ったまま。縛っている間に追撃が当たる（BATTLE.holdFollowUp）
+        pillarHeavy: { name: "闇柱・極", kind: "special", startup: 15, active: 6, recovery: 36, hitAdv: "down", blockAdv: -28, damage: 100, guard: "mid", hitbox: { x1: -10, x2: 70, y1: 0, y2: 240 }, hurtExtend: { x1: 0, x2: 40, y1: 60, y2: 160 }, push: 10, airInvincible: 16, airBlock: false, airHit: "down", hold: { frames: 60, rise: 1, slam: 16 }, counter: { down: 20 } }, // ver 0.17.0：縛り 24F→60F（同じ高さ）。ゲンマが動けるようになってから約15F縛ったまま。縛っている間に追撃が当たる（BATTLE.holdFollowUp）
         // 後ろ：呪縛陣。地面に罠を置く（3秒・1つまで）。踏んだ相手は少しの間動けない。跳べば避けられ、しゃがみガードで防げる
         trapLight: { name: "呪縛陣・近", kind: "special", startup: 18, active: 1, recovery: 18, hitAdv: 0, blockAdv: -6, damage: 30, guard: "low", hitbox: null, push: 0, bind: 40, groundOnly: true, airHit: "stand", projectile: { speed: 0, width: 64, height: 16, spawnX: 70, y: 8, trap: true, life: 180 } },
         trapMedium: { name: "呪縛陣", kind: "special", startup: 20, active: 1, recovery: 18, hitAdv: 0, blockAdv: -6, damage: 30, guard: "low", hitbox: null, push: 0, bind: 40, groundOnly: true, airHit: "stand", projectile: { speed: 0, width: 64, height: 16, spawnX: 150, y: 8, trap: true, life: 180 } },
@@ -629,7 +629,7 @@
     hitstop4: { hit: [10, 13, 16], hitSpecial: 15, block: [7, 9, 11], blockSpecial: 10, counter: 8 },
     counterRate: 120, // カウンターヒットのダメージ（%）
     glideFrames: 16, // 相手を運ぶ技・位置が入れ替わる技の、動ききるまでの時間（F）
-    // ---- 確認版の調整案（本番の数字ではない。false / 0 で前と同じ） ----
+    // ---- ver 0.17.0 の調整（false / 0 で ver 0.16.0 と同じ） ----
     wakeupAct: true, // 起き上がったフレームから、すべての行動を出せる
     airGroundDown: 3, // 1つの連続技で、地上にいるときに空中攻撃をこの回数受けたら、その1発でダウン（永久コンボ対策）。0 で前と同じ
     airDropInPlace: true, // 空中投げ（ゴウの空岩落とし）は、一緒に落ちて叩きつけずに、掴んだ所で相手を真下へ落とす
@@ -675,7 +675,7 @@
     //   mixup＝影か本人の下段（中段）を防いでから何フレーム以内に、もう片方の中段（下段）が来たらガードできないか
     // 金剛（ゴウの3ゲージ技）：frames の間、すべての投げの掴める距離が reach ピクセル伸び、ふつうの投げも投げ抜けできなくなる。
     //   kongoArmor の技に踏ん張りが付く。付いている間は相手がバーストを出せず、自分のゲージは gaugeRate %しか溜まらない
-    //   確認版：reach 0 で、投げが伸びる・ふつうの投げも抜けられない・踏ん張り、はなくなる。代わりに stepSpeed %の速さの踏み込み（止まり際まで無敵）、
+    //   ver 0.17.0：reach 0 で、投げが伸びる・ふつうの投げも抜けられない・踏ん張り、はなくなる。代わりに stepSpeed %の速さの踏み込み（止まり際まで無敵）、
     //   jumpArmor＝1回のジャンプで1発踏ん張る、踏み込みキャンセルの補正なし。相手がバーストを出せないのはそのまま
     kongo: { frames: 360, reach: 0, gaugeRate: 50, stepSpeed: 130, jumpArmor: true },
     // 百鬼門（ゲンマの3ゲージ技）：frames の間、every フレームごとに画面のどこかに門が開き、delay フレームあとに相手へ向かって speed の速さで球が出る。
