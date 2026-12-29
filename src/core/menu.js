@@ -77,14 +77,16 @@
     menu.unlockFlash = 240;
     return true;
   }
-  // 選べる強さ。学習AIは、学習データのないキャラ（4ボタンで作り直している途中のキャラ）には出さない
-  const levels = () => (active().every((id) => SF.characters.LEGACY_IDS.includes(id)) ? SF.cpu.LEVELS : SF.cpu.LEVELS.filter((lv) => !lv.learned));
+  // 選べる強さ。前の表で学ぶ「学習AI」は前のキャラだけ、「癖読み」は4ボタンのキャラだけに出す
+  const levels = () => (active().every((id) => SF.characters.LEGACY_IDS.includes(id)) ? SF.cpu.LEVELS.filter((lv) => !lv.model) : SF.cpu.LEVELS.filter((lv) => !lv.learned));
+  // 強さの番号（SF.cpu.LEVELS の何番目か）が、選べる強さの何番目か
+  const levelPlace = (level) => levels().indexOf(SF.cpu.LEVELS[level]);
   const levelCount = () => levels().length;
 
   // トレーニングの相手の動き：練習相手（SF.dummy の動き）のあとに、CPUの強さが並ぶ
   function partners() {
     const list = SF.dummy ? SF.dummy.MODES.map((m, i) => ({ dummy: i, label: m.label })) : [];
-    levels().forEach((lv, i) => list.push({ level: i, label: `CPU ${lv.label}` }));
+    levels().forEach((lv) => list.push({ level: SF.cpu.LEVELS.indexOf(lv), label: `CPU ${lv.label}` }));
     return list;
   }
 
@@ -177,7 +179,7 @@
         p.chars[row.side] = ids[wrap(ids.indexOf(p.chars[row.side]) + d, ids.length)];
       } else if (row.kind === "level") {
         // 強さは端で止める（よわい←→つよいが一周すると分かりにくいため）
-        p.levels[row.side] = Math.max(0, Math.min(levelCount() - 1, p.levels[row.side] + d));
+        p.levels[row.side] = SF.cpu.LEVELS.indexOf(levels()[Math.max(0, Math.min(levelCount() - 1, levelPlace(p.levels[row.side]) + d))]);
       } else if (row.kind === "vsType") {
         p.type = wrap(p.type + d, VS_TYPES.length);
       } else if (row.kind === "partner") {
@@ -190,5 +192,5 @@
     return null;
   }
 
-  SF.menu = { SCREEN, MODES, VS_TYPES, ROWS, SUNSET_FRAMES, createMenu, press, matchConfig, rows, picks, partners, levels, charIds, sunset, kageReady, unlock, tick };
+  SF.menu = { SCREEN, MODES, VS_TYPES, ROWS, SUNSET_FRAMES, createMenu, press, matchConfig, rows, picks, partners, levels, levelPlace, charIds, sunset, kageReady, unlock, tick };
 })(globalThis);

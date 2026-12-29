@@ -2850,7 +2850,7 @@
     const CHAR_SHORT = { soma: "何でもできる標準型", kagetsu: "飛び道具と対空", rin: "速さで攻める", genma: "離れて術で戦う", genma4: "門から現れて術で翻弄", gou: "投げで大ダメージ", gou4: "投げで大ダメージ", mukuro: "頭で有利を取る", kage: "分身で表裏" };
     // 判子に使う1文字
     const CHAR_SEAL = { soma: "蒼", kagetsu: "影", rin: "拳", genma: "冥", genma4: "冥", gou: "剛", gou4: "剛", mukuro: "骸", kage: "朧" };
-    const LEVEL_NOTE = ["はじめての人に", "慣れてきたら", "腕に自信がある人に", "対戦から学んだCPU"];
+    const LEVEL_NOTE = ["はじめての人に", "慣れてきたら", "腕に自信がある人に", "対戦から学んだCPU", "あなたの癖を覚えて、突いてくる"];
     const HINT_MENU = "↑↓：えらぶ　Enter：決定　Esc：もどる";
     const HINT_SELECT = "↑↓：項目をえらぶ　←→：変える　Enter：決定　Esc：もどる";
     const SIDE_COLOR = [SHU, "#3d6fb5"]; // あなた（左）＝朱、相手（右）＝藍
@@ -3049,7 +3049,7 @@
         if (row.kind === "level" && SF.cpu.LEVELS[p.levels[row.side]].learned) note = "どの試合からも学ぶCPU";
         if (row.kind === "level") {
           // 強さを判子の数でも見せる
-          const lv = p.levels[row.side];
+          const lv = SF.menu.levelPlace(p.levels[row.side]);
           for (let k = 0; k < SF.menu.levels().length; k++) {
             ctx.fillStyle = k <= lv ? (sel ? PAPER : "#e07a4a") : "rgba(243,234,216,0.2)";
             ctx.fillRect(x + w - 70 + k * 14, y + rowH / 2 - 4, 9, 9);
@@ -3059,7 +3059,7 @@
         if (under) text(note, vx, y + rowH - 7, 10, sel ? "rgba(243,234,216,0.8)" : "rgba(243,234,216,0)", "center", "normal");
         if (sel && !off) {
           // 左右で変えられることを示す矢印（端の強さでは、それ以上いけない側を薄く）
-          const lv = row.kind === "level" ? p.levels[row.side] : 0;
+          const lv = row.kind === "level" ? SF.menu.levelPlace(p.levels[row.side]) : 0;
           let canL = row.kind !== "level" || lv > 0;
           let canR = row.kind !== "level" || lv < SF.menu.levels().length - 1;
           if (row.kind === "partner") {

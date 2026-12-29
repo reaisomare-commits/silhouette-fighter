@@ -380,3 +380,30 @@ function gouDamage(viaStep, button, gap) {
   assert.ok(ok, "縛った相手に SA5 が当たらない");
   console.log("OK SC2の縛り: 縛っている間に SA5 が当たり、縛りが解ける");
 }
+
+// 16. 確認版の数字で探し直した連続技のデータ（src/core/combo-data.js）が、そのとおりにつながる。セットプレイのデータは知っている入力だけ
+{
+  for (const f of ["combo", "combo-data", "setplay-data"]) require(`../src/core/${f}.js`);
+  const K = SF.combo;
+  let routes = 0;
+  let plans = 0;
+  for (const char of ["soma", "gou4", "genma4"]) {
+    const STARTERS = K.startersOf(char);
+    for (const [starter, places] of Object.entries(SF.comboData[char])) for (const [place, bars] of Object.entries(places)) for (const [b, kinds] of Object.entries(bars)) for (const r of Object.values(kinds)) {
+      const setup = { chars: [char, char], starter, place, gauge: b === "echo" ? 0 : b * G.GAUGE_FULL, echo: b === "echo" };
+      let hit = -1;
+      K.replay(setup, STARTERS[starter].steps, { watch: (st, t) => { if (hit < 0 && st.fighters[1].combo > 0) hit = t + 1; } });
+      const res = K.replay(setup, [...STARTERS[starter].steps, ...r.steps.map(([t, act]) => ({ t: hit + t, act }))]);
+      assert.ok(res.hits >= r.hits && res.damage === r.damage, `${char} の連続技のデータが古い ${starter}/${place}/${b} ${res.hits}/${r.hits} ${res.damage}/${r.damage}`);
+      routes += 1;
+    }
+    for (const group of Object.values(SF.setplayData[char])) for (const bars of Object.values(group)) for (const sits of Object.values(bars)) for (const d of Object.values(sits)) {
+      assert.ok(d.plans.length > 0);
+      for (const p of d.plans) {
+        assert.ok(p.w > 0 && p.steps.every(([at, act], i) => K.ACTS[act] && (i === 0 || at > p.steps[i - 1][0])), JSON.stringify(p));
+        plans += 1;
+      }
+    }
+  }
+  console.log(`OK 探し直したデータ: 連続技 ${routes}通りが今の数字でそのとおりにつながる、セットプレイ ${plans}通り`);
+}

@@ -4,6 +4,6 @@
   "private": true,
   "description": "影の剣士と拳法家が戦う、ブラウザで遊ぶ2D格闘ゲーム",
   "scripts": {
-    "test": "node tools/headless-check.js && node tools/tuning-check.js"
+    "test": "node tools/headless-check.js && node tools/tuning-check.js && node tools/ai/check.js"
   }
 }

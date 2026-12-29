@@ -33,6 +33,17 @@
     genma4: { standLight: ["lightBlock", "lightHit"], crouchLight: ["lowBlock", "lowHit"], standMedium: ["mediumBlock", "mediumHit"], crouchMedium: ["mediumBlock", "mediumHit"], airHeavy: ["jumpBlock", null], walkLight: [null, "walkHit"] },
     gou4: { standLight: ["lightBlock", "lightHit"], crouchLight: ["lowBlock", "lowHit"], standMedium: ["mediumBlock", "mediumHit"], airHeavy: ["jumpBlock", null], standHeavy: [null, "heavyHit"], rushHeavy: [null, "rushHit"], stompLight: [null, "stompHit"] } };
 
+  // セットプレイの種類。学習AI（ai.js）は、どの種類で攻めるかを自分で選ぶ
+  function kindOf(plan) {
+    const id = plan.id;
+    if (plan.bait) return "bait";
+    if (/throw$|(^|:)(sLight|sMedium)$/.test(id)) return "throw"; // ゴウの岩落とし（コマンド投げ）もここ
+    if (/^(jump|cross)/.test(id)) return "jump";
+    if (/c(Light|Heavy)$|sbLight$/.test(id)) return "low";
+    if (/sbHeavy$/.test(id)) return "over";
+    return "strike";
+  }
+
   const chance = (cpu, p) => SF.rng.nextInt(cpu.rng, 100) < p;
   function pickBy(cpu, list, weight) {
     let r = SF.rng.nextInt(cpu.rng, Math.max(1, list.reduce((n, x) => n + weight(x), 0)));
@@ -71,7 +82,8 @@
     const bars = Math.floor(me.gauge / G.GAUGE_FULL);
     const use = bars > 0 && chance(cpu, skill.gauge) ? bars : 0;
     // 当たったのを見てからでは間に合わない難しい連続技は、待てる簡単な方にする
-    const near = (x) => x && dist <= x.reach + 3; // 届く距離で当たったか
+    const { ban } = cpu.play;
+    const near = (x) => x && dist <= x.reach + 3 && !(ban && x.steps.some(([, act]) => ban.has(act))); // 届く距離で当たったか
     const canSee = (x) => near(x) && (x.risk < 0 || x.steps[x.risk][0] + x.wait >= lv.see);
     const get = (n) => by[n] && ((canSee(by[n][kind]) ? by[n][kind] : canSee(by[n].easy) ? by[n].easy : null) || [by[n][kind], by[n].easy, by[n].good].find(near));
     let r = me.echo && get("echo") ? get("echo") : get(use) || get(0);
@@ -145,9 +157,10 @@
   }
 
   // ---- セットプレイ ----
+  const fits = (cpu, skill, plan) => (!skill.kind || kindOf(plan) === skill.kind) && !(cpu.play.ban && plan.steps.some(([, act]) => cpu.play.ban.has(act))); // skill.kind があれば、その種類だけを使う
   function choosePlan(cpu, skill, data, early) {
     // もう間に合わないもの（最初に押す時を過ぎている）は外す
-    const list = data.plans.filter((x) => !x.steps.length || x.steps[0][0] >= early);
+    const list = data.plans.filter((x) => fits(cpu, skill, x) && (!x.steps.length || x.steps[0][0] >= early));
     if (!list.length) return null;
     return chance(cpu, skill.sharp) ? pickBy(cpu, list, (x) => x.w) : list[SF.rng.nextInt(cpu.rng, list.length)];
   }
@@ -179,7 +192,7 @@
     for (const [gap, data] of Object.entries(by)) {
       const move = +gap - dist;
       const early = -opp.downTimer + Math.ceil(Math.abs(move) / (move > 0 ? walkBack : walkForward));
-      if (!data.plans.some((x) => !x.steps.length || x.steps[0][0] >= early)) continue;
+      if (!data.plans.some((x) => fits(cpu, skill, x) && (!x.steps.length || x.steps[0][0] >= early))) continue;
       const score = data.value + SF.rng.nextInt(cpu.rng, 30); // いつも同じ距離にならないように
       if (!best || score > best.score) best = { score, gap: +gap, data, early };
     }
@@ -275,5 +288,5 @@
     return p.plan ? runPlan(cpu, state, lv, me, opp) : null;
   }
 
-  SF.cpuPlay = { SKILL, create, usable, step };
+  SF.cpuPlay = { SKILL, create, usable, kindOf, step };
 })(globalThis);
