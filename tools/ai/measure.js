@@ -1,5 +1,5 @@
 // 強いAI同士を戦わせて、調整の指標と作戦書の材料を集める（report.js が使う）。
-//   measure({ a: { char, model, ban }, b: { char, model | level }, matches, seed }) … a から見た結果
+//   measure({ a: { char, model, ban, banAt }, b: { char, model | level }, matches, seed }) … a から見た結果。banAt＝[場面, [行動…]]（その場面だけ使わせない）
 //   run(仕事の一覧, 同時に動かす数) … 何個か同時に計算する
 const { Worker, isMainThread, parentPort } = require("node:worker_threads");
 const { load } = require("./rollout.js");
@@ -26,7 +26,7 @@ function spotOf(state, k, mask) {
 const AFTER = 90; // 行動の得：そのあと1.5秒で、体力の割合の差がどれだけよくなったか
 
 function measure({ a, b, matches, seed }) {
-  const out = { win: 0, matches, frames: 0, rounds: 0, timeouts: 0, moves: {}, spots: {}, plans: {}, routes: {}, gauge: { guard: 0, cancel: 0, super1: 0, burst: 0, super3: 0 }, scenes: { down: [0, 0], corner: [0, 0] } };
+  const out = { win: 0, matches, frames: 0, rounds: 0, timeouts: 0, moves: {}, spots: {}, plans: {}, routes: {}, strings: {}, gauge: { guard: 0, cancel: 0, super1: 0, burst: 0, super3: 0 }, scenes: { down: [0, 0], corner: [0, 0] } };
   for (let s = 0; s < matches; s++) {
     const side = s % 2;
     const sd = seed + s;
@@ -34,6 +34,12 @@ function measure({ a, b, matches, seed }) {
     const make = (p, k) => (p.model ? { ai: AI.createAi(load(p.model), sd * 2 + k, { ban: p.ban }) } : { cpu: SF.cpu.createCpu(p.level, sd * 2 + k) });
     const ctrl = [0, 1].map((k) => make(k === side ? a : b, k));
     const me = ctrl[side].ai;
+    if (me && a.banAt) {
+      const off = a.banAt[1].map((id) => AI.ACTIONS.findIndex((x) => x.id === id));
+      me.limit = (score, state, k) => {
+        if (spotOf(state, k, me.mask) === a.banAt[0]) for (const i of off) score[i] = -Infinity;
+      };
+    }
     const lead = () => (share(st.fighters[side]) - share(st.fighters[1 - side])) * 100;
     let wait = []; // { at, from, add } … 時間がたったら得を数える
     const later = (frames, row) => wait.push({ at: st.frame + frames, from: lead(), row });
@@ -55,6 +61,8 @@ function measure({ a, b, matches, seed }) {
     let wasDown = false;
     let cornered = false;
     let gauge = st.fighters[side].gauge;
+    let string = null; // いま入っている連続技 { moves, dealt, hits }
+    let last = ["", 0];
     for (let i = 0; i < 40000 && st.round.phase !== PHASE.MATCH_END; i++) {
       SF.game.step(st, ctrl.map((c, k) => (c.ai ? AI.input(c.ai, st, k) : SF.cpu.input(c.cpu, st, k))));
       out.frames += 1;
@@ -76,6 +84,25 @@ function measure({ a, b, matches, seed }) {
       const drop = gauge - f.gauge;
       if (drop > 0) out.gauge[drop >= 29000 ? "super3" : drop >= 19000 ? "burst" : drop >= 9500 ? "super1" : drop >= 4500 ? "cancel" : "guard"] += drop;
       gauge = f.gauge;
+      // 実際に入った連続技：技の順番ごとに、回数とダメージ
+      const move = f.move && (f.move !== last[0] || f.moveFrame < last[1]) ? f.move : null;
+      if (move && string) string.moves.push(move);
+      last = [f.move, f.moveFrame];
+      if (o.combo > 0) {
+        if (!string) string = { moves: [f.move || "throw"], dealt: 0, hits: 0, used: 0 };
+        string.dealt = Math.max(string.dealt, o.comboDamage);
+        string.hits = Math.max(string.hits, o.combo);
+        if (drop > 0) string.used += drop;
+      } else if (string) {
+        if (string.hits >= 2) {
+          const row = (out.strings[string.moves.join(" ")] ||= [0, 0, 0, 0]);
+          row[0] += 1;
+          row[1] += string.dealt;
+          row[2] += string.hits;
+          row[3] += string.used;
+        }
+        string = null;
+      }
       const down = o.pose === POSE.DOWN;
       if (down && !wasDown) later(300, out.scenes.down);
       wasDown = down;
@@ -141,4 +168,4 @@ function run(jobs, threads = 4, chunk = 25) {
   ).then(() => out);
 }
 if (!isMainThread && parentPort) parentPort.on("message", (job) => parentPort.postMessage(measure(job)));
-module.exports = { measure, merge, run, SPOTS };
+module.exports = { measure, merge, run, SPOTS, spotOf };

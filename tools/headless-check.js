@@ -4095,9 +4095,16 @@ require("../src/core/autobattle.js");
   assert.ok(row[jump] > 15 && row[jump] === row.reduce((a, b) => a + b, 0) && row[jump] <= 31, `起き上がりの記録 ${row}`);
   assert.deepStrictEqual([H.strongest(w.table, 1)[0].scene, H.strongest(w.table, 1)[0].deed], ["起き上がり", "跳ぶ"]);
   assert.ok(H.isTable(JSON.parse(JSON.stringify(w.table))) && !H.isTable([[1]]) && !H.isTable(null), "保存した記録の確認");
+  const rate = SF.aiData.rate["soma:soma"];
+  assert.ok(H.guess(w.table, rate, wake)[jump + 1] > 0.8, "起き上がりに跳ぶ癖の人だとわかる");
   const out = new Float32Array(H.SIZE);
-  H.features(w.table, out, 0);
-  assert.ok(out[jump] > 0.8 && out.every((v) => v >= 0 && v <= 1), "AIに見せる数字");
+  H.features(w, st, 1, rate, out, 0);
+  assert.ok(out.some((v) => v > 0) && out.every((v) => v >= 0 && v <= 1), "AIに見せる数字");
+  // 相手の種類：見た回数が少ないうちは決めず、どこでも跳ぶ人は「跳んでばかり」と読む
+  const all = (n) => H.SCENES.map(() => H.DEEDS.map((_, d) => (d === jump ? n : 0)));
+  assert.deepStrictEqual([H.styleOf(H.createTable(), rate), H.styleOf(all(0.5), rate), H.styleOf(all(5), rate)], ["", "", "jump"]);
+  // どの種類にも、専門のモデルが入っている
+  for (const c of ["soma", "gou4", "genma4"]) for (const x of H.STYLES) assert.ok(SF.ai.modelOf(c, x.id), `${c} の「${x.label}」用のモデルがない`);
 
   // 強さ「癖読み」：同じ種なら同じ試合で、渡した記録に書き足していき、「つよい」に勝ち越す
   const run = (seed, side) => {

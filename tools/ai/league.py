@@ -9,7 +9,7 @@
     攻め重視・守り重視など、性格を変えて育てる
 できるもの: 保存先/キャラ/model.bin（と model.v・past-*.bin・log.jsonl）、保存先/exp/（弱点さがし役）
 """
-import argparse, json, os, shutil, subprocess, sys, time
+import argparse, glob, json, os, shutil, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STYLES = ["1,1", "1.5,0.6", "0.7,1.3"]  # ふつう・攻め重視・守り重視
@@ -21,6 +21,8 @@ def main():
     ap.add_argument("--chars", default="soma,gou4,genma4")
     ap.add_argument("--minutes", type=float, default=150)
     ap.add_argument("--exp-minutes", type=float, default=4)
+    ap.add_argument("--merge", help="前に育てた保存先（, で区切る）。その最後のモデルと弱点さがし役を練習相手に加え、キャラごとに --init の番号のモデルから続ける")
+    ap.add_argument("--init", help="キャラごとに、--merge の何番目から続けるか（例 3,1,3）")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--samples", type=int, default=80000)
     a = ap.parse_args()
@@ -38,8 +40,20 @@ def main():
     procs = {}
     for i, c in enumerate(chars):
         os.makedirs(f"{root}/{c}", exist_ok=True)
+    start = {}
+    if a.merge:
+        dirs = a.merge.split(",")
+        for i, c in enumerate(chars):
+            start[c] = f"{dirs[int(a.init.split(',')[i]) - 1]}/{c}/model.bin"
+        for k, d in enumerate(dirs):
+            for c in chars:
+                shutil.copy(f"{d}/{c}/model.bin", f"{root}/{c}/past-run{k + 1}.bin")
+            for f in glob.glob(f"{d}/exp/*.bin"):
+                shutil.copy(f, f"{root}/exp/{os.path.basename(f)[:-4]}-run{k + 1}.bin")
     for i, c in enumerate(chars):
-        args = ["--char", c, "--opps", ",".join(chars), "--league", root, "--minutes", a.minutes, "--seed", a.seed * 100 + i, "--macro", 1.5, "--stall", 0.5, "--gamma", 0.998, "--ent", 0.014, "--spread", "2.2,1.3"]
+        args = ["--char", c, "--opps", ",".join(chars), "--league", root, "--minutes", a.minutes, "--seed", a.seed * 100 + i, "--macro", 1.5, "--stall", 0.5, "--gamma", 0.998, "--ent", 0.014, "--spread", "1.7,1.2" if a.merge else "2.2,1.3"]
+        if a.merge:
+            args += ["--init", start[c], "--stall", 0, "--macro", 0]
         procs[c] = train(f"{root}/{c}", f"{root}/{c}.txt", *args)
     k = 0
     n = len(chars)

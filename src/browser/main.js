@@ -98,8 +98,11 @@
     } catch (e) {
       // 保存できなくても、開いている間は覚えている
     }
+    // 専門のモデルを使うほど種類がはっきりしていれば、それを出す。なければ、いちばん多い癖を出す
+    const style = SF.habits.STYLES.find((x) => x.id === cpus[i].ai.style);
     const [h] = SF.habits.strongest(cpus[i].table, 1);
-    if (h) toast = { text: `読まれている癖：${h.scene}に「${h.deed}」${Math.round(h.rate * 100)}%`, life: 420 };
+    if (style) toast = { text: `読まれている癖：${style.label}${h ? `（${h.scene}に「${h.deed}」${Math.round(h.rate * 100)}%）` : ""}`, life: 420 };
+    else if (h) toast = { text: `読まれている癖：${h.scene}に「${h.deed}」${Math.round(h.rate * 100)}%`, life: 420 };
   }
 
   let matchCount = 0;

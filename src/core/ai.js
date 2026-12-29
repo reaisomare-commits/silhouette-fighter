@@ -7,7 +7,8 @@
 //   2. 選ぶ（decide）：小さなAIモデル（全結合2層）が、今できる行動それぞれの確率を出し、その割合で1つ選ぶ。
 //      いつも同じ行動ではなく割合で選ぶので、読まれにくい混ぜ方をそのまま学べる
 //   3. 動かす：選んだ行動を数フレームのキー入力にする。連続技とセットプレイは、道具が見つけたもの（cpu-play.js）を1つの行動として使う
-// 癖読みAI：モデルの入力が HABITS 個だけ多いときは、相手の癖の記録（habits.js）も見て選ぶ。
+// 癖読みAI：モデルの入力が HABITS 個だけ多いときは、相手の癖の記録（habits.js）も見て選ぶ。さらに、記録から相手の種類（守ってばかり、跳んでばかり など）を読み、
+// その種類に強い専門のモデルに切りかえる。
 // 学習は tools/ai/train.py（モデルを直す）と tools/ai/rollout.js（試合をして記録する）。
 (function (root) {
   const SF = (root.SF = root.SF || {});
@@ -160,7 +161,7 @@
     writeFighter(out, BASE + SELF, seen, seenMove, opp.charId, dir);
     for (let i = 0; i < N; i++) out[BASE + SELF * 2 + i] = ai.mask[i];
     out[BASE + SELF * 2 + N + ai.last] = 1;
-    if (ai.watch) SF.habits.features(ai.watch.table, out, OBS);
+    if (ai.obs.length > OBS) SF.habits.features(ai.watch, state, 1 - index, SF.aiData.rate[`${me.charId}:${opp.charId}`], out, OBS);
   }
   function observeTrue(state, index, out) {
     out.fill(0);
@@ -222,8 +223,6 @@
       if (bars >= 0.5) on("comboGauge");
     }
     if ((me.move || me.pose === POSE.THROW || !me.onGround) && G.canCancel(me)) on("x", "xf", "xb", "xu");
-    const { ban } = ai.cpu.play;
-    if (ban) for (let i = 1; i < N; i++) if (ban.has(ACTIONS[i].id)) mask[i] = 0;
     for (let i = 1; i < N; i++) if (mask[i]) return true;
     return false;
   }
@@ -263,23 +262,24 @@
     return { sizes, w, b, acts: w.map((_, l) => new Float32Array(sizes[l + 1])) };
   }
 
-  // ゲームに入っているモデル（ai-data.js）。数字は16ビットの整数にして小さくしてある
+  // ゲームに入っているモデル（ai-data.js）。数字は8ビットの整数にして小さくしてある。
+  // style＝"" なら、だれとでも戦うモデル。habits.js の STYLES の id なら、その種類の相手に強い専門のモデル（なければ null）
   const models = {};
-  function modelOf(charId) {
-    if (models[charId]) return models[charId];
-    const { sizes, scale, data } = SF.aiData[charId];
+  function modelOf(charId, style = "") {
+    const key = style ? `${charId}_${style}` : charId;
+    if (key in models) return models[key];
+    if (!SF.aiData[key]) return (models[key] = null);
+    const { sizes, scale, data } = SF.aiData[key];
     const raw = atob(data);
-    let count = 0;
-    for (let l = 0; l + 1 < sizes.length; l++) count += (sizes[l] + 1) * sizes[l + 1];
-    const flat = new Float32Array(count);
+    const flat = new Float32Array(raw.length);
     let at = 0;
     for (let l = 0; l + 1 < sizes.length; l++) {
       const parts = [sizes[l] * sizes[l + 1], sizes[l + 1]]; // かける数と足す数で、元の大きさにもどす割合が違う
       parts.forEach((n, k) => {
-        for (let i = 0; i < n; i++, at++) flat[at] = (((raw.charCodeAt(at * 2) | (raw.charCodeAt(at * 2 + 1) << 8)) << 16) >> 16) * scale[l * 2 + k];
+        for (let i = 0; i < n; i++, at++) flat[at] = ((raw.charCodeAt(at) << 24) >> 24) * scale[l * 2 + k];
       });
     }
-    return (models[charId] = modelFrom(sizes, flat));
+    return (models[key] = modelFrom(sizes, flat));
   }
   // その組み合わせで、モデルを使って戦えるか
   const ready = (charId, oppId) => !!SF.aiData && !!SF.aiData[charId] && SF.aiData[charId].version === VERSION && OPPONENTS.includes(oppId);
@@ -287,18 +287,22 @@
   // ---- 動かす ----
   // opts.table＝前の試合から続けて使う癖の記録、opts.see＝相手の動きが見えるまでの遅れ（つよいCPUより遅い人のまねをさせるとき）、
   // opts.bias＝場面ごとに、どの動きをどれだけ選びやすくするか（癖のある人のまね。学習のときだけ使う）
+  // opts.book＝相手の種類（habits.js の STYLES）の id を渡すと、専門のモデルか null を返す関数。渡すと、記録に合わせてモデルを切りかえる
   // opts.ban＝使わせない行動の id（技の価値を調べるとき。連続技とセットプレイも、その技を含むものは使わない）
   function createAi(model, seed = 1, opts = {}) {
     const cpu = SF.cpu.createCpu(2, seed); // 連続技とセットプレイの進み具合を入れておく入れ物
     cpu.play.ban = opts.ban && opts.ban.length ? new Set(opts.ban) : null;
     return {
       model,
+      base: model,
+      book: opts.book || null,
+      style: "", // 今、相手をどの種類と読んでいるか
       rng: SF.rng.createRng(seed ^ 0x2f6e2b1),
       cpu,
       history: [],
       see: opts.see || SEE,
       seeMove: (opts.see || SEE) + SEE_MOVE - SEE,
-      watch: model.sizes[0] > OBS ? SF.habits.createWatch(opts.table) : null, // 相手の癖の見張り
+      watch: model.sizes[0] > OBS || opts.watch ? SF.habits.createWatch(opts.table) : null, // 相手の癖の見張り
       bias: opts.bias || null,
       self: opts.bias ? SF.habits.createWatch() : null, // 自分が今どの場面にいるか（癖のある人のまね用）
       mask: new Float32Array(N),
@@ -317,6 +321,7 @@
       lastFrame: 0,
       wasFree: false,
       logp: 0,
+      limit: null, // 調べものの用：場面によって使わせない行動の点数を -Infinity にする関数
       onDecide: null, // 学習の記録用：考えるたびに呼ばれる
     };
   }
@@ -335,8 +340,12 @@
   });
 
   // できる行動の中から、モデルの確率で1つ選ぶ
-  function choose(ai) {
+  function choose(ai, state, index) {
     const y = ai.model.run ? ai.model.run(ai.obs) : forward(ai.model, ai.obs, ai.model.acts); // run＝学習の道具が使う速い計算
+    // 調べもの用に行動を禁止するときは、モデルには「できる行動」をそのまま見せ、選ぶときだけ外す（見たことのない入力で弱くなるのを防ぐ）
+    const { ban } = ai.cpu.play;
+    if (ban) for (let i = 1; i < N; i++) if (ban.has(ACTIONS[i].id)) y[i] = -Infinity;
+    if (ai.limit) ai.limit(y, state, index);
     if (ai.bias && ai.self.now >= 0) {
       const add = ai.bias[ai.self.now];
       for (let i = 0; i < N; i++) if (DEED_OF[i] >= 0) y[i] += add[DEED_OF[i]];
@@ -426,8 +435,13 @@
     ai.wasFree = free;
     if (ai.t >= ai.len && !frozen) {
       if (fillMask(ai, state, index, contact && !p.route)) {
+        if (ai.book) {
+          // 相手の種類が読めたら、その種類に強いモデルに切りかえる
+          ai.style = SF.habits.styleOf(ai.watch.table, SF.aiData.rate[`${me.charId}:${opp.charId}`]);
+          ai.model = (ai.style && ai.book(ai.style)) || ai.base;
+        }
         observe(ai, state, index, ai.obs);
-        ai.action = choose(ai);
+        ai.action = choose(ai, state, index);
         if (ai.onDecide) ai.onDecide(ai, state, index);
         ai.last = ai.action;
       } else ai.action = 0;

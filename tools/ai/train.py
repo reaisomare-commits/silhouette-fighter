@@ -160,6 +160,7 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--league")
     ap.add_argument("--habits", help="癖読みAIを育てる：キャラ/model.bin が入ったフォルダ。癖をつけたそのモデルと、同じ人のまま何ラウンドも戦う")
+    ap.add_argument("--one", default="", help="癖ごとの専門のAI用：この番号の動き（habits.js の DEEDS。0,1 のように並べてもよい）をどこでもくり返す人だけと戦う")
     ap.add_argument("--style", default="1,1", help="与えたダメージと受けたダメージの重み。1.5,0.6 なら攻め重視")
     ap.add_argument("--stall", type=float, default=0, help="時間切れを両者のマイナスにする大きさ。学習の6割までに0へ下げる")
     ap.add_argument("--macro", type=float, default=0, help="学習の始めに、連続技とセットプレイを選びやすくしておく度合い")
@@ -185,7 +186,8 @@ def main():
             vf.load(a.init.replace(".bin", ".v"), base_obs, S["obs"])
     cur = os.path.join(a.dir, "model.bin")
     pi.save(cur)
-    while a.league and not all(os.path.exists(f"{a.league}/{c}/model.bin") for c in a.opps.split(",")):
+    side = a.league or (a.habits and not a.one and os.path.dirname(os.path.abspath(a.dir)))
+    while side and not all(os.path.exists(f"{side}/{c}/model.bin") for c in a.opps.split(",")):
         time.sleep(0.5)  # 同時に始めたほかのキャラが、最初のモデルを書くのを待つ
     W = Workers(a.workers)
     tmp = f"/dev/shm/sfai-{os.getpid()}"
@@ -206,15 +208,21 @@ def main():
             who = []
             if a.habits:
                 who = []
+                dirs = [os.path.abspath(x) for x in a.habits.split(",")]  # いくつも並べると、違うAIに癖を付けた相手と戦い、特定のAIの弱点ではなく癖を突くことを覚える
                 for c in opps:
-                    f = f"{os.path.abspath(a.habits)}/{c}/model.bin"
-                    who.append(dict(name=f"habit:{c}", w=0.7 / len(opps), kind="habit", char=c, model=f))
-                    who.append(dict(name=f"model:{c}", w=0.2 / len(opps), kind="model", char=c, model=f))
-                    who.append(dict(name=f"hard:{c}", w=0.1 / len(opps), kind="cpu", char=c, level=2))
+                    f = f"{dirs[0]}/{c}/model.bin"
+                    for x in dirs:
+                        who.append(dict(name=f"habit:{os.path.basename(x)}:{c}", w=(0.35 if not a.one else 0.85) / len(opps) / len(dirs), kind="habit", char=c, model=f"{x}/{c}/model.bin"))
+                    # 一緒に育っているAIに癖を付けた相手。決まった相手だけだと、癖を読まずに、その相手の弱点を突くことだけを覚えてしまう
+                    if not a.one:
+                        who.append(dict(name=f"now:{c}", w=0.5 / len(opps), kind="habit", char=c, model=f"{os.path.dirname(os.path.abspath(a.dir))}/{c}/model.bin"))
+                    who.append(dict(name=f"model:{c}", w=0.1 / len(opps), kind="model", char=c, model=f))
+                    who.append(dict(name=f"hard:{c}", w=0.05 / len(opps), kind="cpu", char=c, level=2))
             elif a.league:
                 who = league_opponents(a, rng, rate, opps)
             elif a.exploit:
-                who.append(dict(name="target", w=1, kind="model", char=opps[0], model=os.path.abspath(a.exploit)))
+                for f in a.exploit.split(","):  # いくつか並べると、1ラウンドごとにそのどれかを使う相手になる
+                    who.append(dict(name="target", w=1, kind="model", char=opps[0], model=os.path.abspath(f)))
             else:
                 for c in opps:
                     if c == a.char:
@@ -225,7 +233,7 @@ def main():
                     who.append(dict(name="past", w=0.3 / min(6, len(pool)), kind="model", char=a.char, model=pool[m]))
             hit, hurt = map(float, a.style.split(","))
             style = dict(hit=hit, hurt=hurt, stall=a.stall * max(0.0, 1 - prog / 0.6))
-            jobs = [dict(type="play", style=style, rounds=12 if a.habits else 0, char=a.char, model=cur, samples=a.samples // a.workers, seed=int(rng.integers(1 << 30)), out=f"{tmp}/{k}.bin", opponents=who) for k in range(a.workers)]
+            jobs = [dict(type="play", style=style, one=[int(x) for x in a.one.split(",") if x], rounds=12 if a.habits else 0, char=a.char, model=cur, samples=a.samples // a.workers, seed=int(rng.integers(1 << 30)), out=f"{tmp}/{k}.bin", opponents=who) for k in range(a.workers)]
             t1 = time.time()
             res = W.run(jobs)
             t2 = time.time()
@@ -233,6 +241,8 @@ def main():
             d = {k: np.concatenate([x[k] for x in D]) for k in D[0]}
             n = len(d["act"])
             total += n
+            if not (np.isfinite(d["obs"]).all() and np.isfinite(pi.p[0]).all()):
+                raise SystemExit("数字がこわれました（NaN）")
             full = np.concatenate([d["obs"], d["tru"]], 1)
             val = np.concatenate([vf.forward(full[i : i + 16384])[:, 0] for i in range(0, n, 16384)])
             # 得点の見積もり（GAE）

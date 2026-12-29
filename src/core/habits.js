@@ -17,8 +17,8 @@
     { id: "wake", label: "起き上がり", frames: 14 },
     { id: "block", label: "ガードしたあと", frames: 14 },
     { id: "hit", label: "攻撃を受けたあと", frames: 14 },
-    { id: "near", label: "近い距離", frames: 30 },
-    { id: "far", label: "遠い距離", frames: 40 },
+    { id: "near", label: "近い距離", frames: 20 },
+    { id: "far", label: "遠い距離", frames: 30 },
     { id: "air", label: "跳びこまれたとき", frames: 34 },
   ];
   // したこと
@@ -36,7 +36,7 @@
   const [WAKE, BLOCK, HIT, NEAR, FAR, AIR] = SCENES.map((_, i) => i);
   const LATE = 20; // 数えてから使えるようになるまで
   const MAX = 30; // 1つの場面で覚えておく回数
-  const SIZE = SCENES.length * (DEEDS.length + 1); // features の数
+  const SIZE = 3 * (DEEDS.length + 1) + SCENES.length; // features の数
 
   const createTable = () => SCENES.map(() => new Array(DEEDS.length).fill(0));
   // 保存してあった表が正しい形か（こわれていたら新しくする）
@@ -77,8 +77,9 @@
     const o = state.fighters[1 - index];
     const count = (deed) => {
       w.wait.push({ at: state.frame + LATE, scene: w.scene, deed });
+      if (w.onCount) w.onCount(w.scene, deed, state.frame);
       w.scene = -1;
-      w.idle = -10;
+      w.idle = 0;
     };
     const stunned = STUNNED.has(f.pose);
     if (stunned) w.scene = -1; // 見張っている間に当たったら、数えない
@@ -97,9 +98,9 @@
     else if (!stunned && w.wasPose === POSE.HIT) open(HIT);
     else if (!o.onGround && !w.wasAir && !STUNNED.has(o.pose) && f.onGround && !stunned && !f.move && dist < 280) open(AIR);
     else if (w.scene < 0) {
-      // 自分から動ける状態が少し続いたら、にらみ合いとして見張る
-      w.idle = G.isFree(f) && f.onGround && o.onGround && !STUNNED.has(o.pose) ? w.idle + 1 : Math.min(w.idle, 0);
-      if (w.idle >= 4) open(dist < 120 ? NEAR : FAR);
+      // 自分から動けるようになったら、にらみ合いとして見張る（しおわった動きを二度数えないように、動けるようになってから始める）
+      w.idle = G.isFree(f) && f.onGround && !STUNNED.has(o.pose) ? w.idle + 1 : 0;
+      if (w.idle >= 1) open(!o.onGround && dist < 280 ? AIR : dist < 120 ? NEAR : FAR);
     }
     w.wasPose = stunned ? f.pose : "";
     w.wasAir = !o.onGround;
@@ -107,15 +108,60 @@
     return w.now;
   }
 
-  // 表を、AIに見せる数字にする：場面ごとに、したことの割合（回数が少ないうちは小さく）と、どれだけ見たか
-  function features(table, out, at) {
-    for (const row of table) {
-      let sum = 0;
-      for (const v of row) sum += v;
-      const trust = sum / (sum + 4);
-      for (const v of row) out[at++] = sum ? (v / sum) * trust : 0;
-      out[at++] = trust;
+  function sceneOf(w, state, index) {
+    const f = state.fighters[index];
+    const o = state.fighters[1 - index];
+    return w.now >= 0 ? w.now : !o.onGround ? AIR : Math.abs(f.x - o.x) / S < 120 ? NEAR : FAR;
+  }
+  // 記録の1行から、どの癖の人らしいかを計算する（0番＝癖なし、d+1番＝dをくり返す人。合計1）。
+  // rate（tools/ai/read-table.js が試合から測る）＝場面ごとに、癖のない人と、dをくり返す癖のある人が、それぞれ何をどれだけするか
+  const KINDS = DEEDS.length + 1;
+  // scene が -1 のときは、全部の場面の記録から「どこでも同じことをする人」かを計算する（table＝表の全部）
+  function guess(table, rate, scene) {
+    const p = [];
+    let top = -Infinity;
+    for (let h = 0; h < KINDS; h++) {
+      let v = Math.log(h ? 0.7 / DEEDS.length : 0.3);
+      for (let s = 0; s < SCENES.length; s++) {
+        if (scene >= 0 && s !== scene) continue;
+        for (let d = 0; d < DEEDS.length; d++) if (table[s][d]) v += 0.7 * table[s][d] * Math.log(Math.max(0.005, rate[(s * KINDS + h) * DEEDS.length + d]));
+      }
+      p.push(v);
+      top = Math.max(top, v);
     }
+    let sum = 0;
+    for (let h = 0; h < KINDS; h++) sum += p[h] = Math.exp(p[h] - top);
+    return p.map((v) => v / sum);
+  }
+
+  // AIに見せる数字：今の場面と、跳びこんだときに、相手がどの癖の人らしいか。どこでも同じことをする人か。それと、今がどの場面か
+  function features(w, state, index, rate, out, at) {
+    const scene = sceneOf(w, state, index);
+    for (const s of [scene, AIR, -1]) {
+      const p = guess(w.table, rate, s);
+      for (let h = 1; h < KINDS; h++) out[at++] = p[h];
+      out[at++] = p[0];
+    }
+    out[at + scene] = 1;
+  }
+
+  // 相手の種類。種類ごとに、その相手に強いモデルがある（ai.js の「専門のモデル」）。ほかの動きの癖には、専門のモデルはない
+  const STYLES = [
+    { id: "guard", label: "守ってばかり", deeds: [D.stand, D.crouch] },
+    { id: "jump", label: "跳んでばかり", deeds: [D.jump] },
+    { id: "normal", label: "通常技ばかり", deeds: [D.normal] },
+    { id: "throw", label: "投げてばかり", deeds: [D.throw] },
+    { id: "special", label: "必殺技ばかり", deeds: [D.special] },
+  ];
+  const ENOUGH = 6; // これだけ見るまでは決めつけない
+  // 記録から、いちばん近い種類の id（はっきりしなければ ""）
+  function styleOf(table, rate) {
+    let sum = 0;
+    for (const row of table) for (const v of row) sum += v;
+    if (sum < ENOUGH) return "";
+    const p = guess(table, rate, -1);
+    const best = STYLES.map((x) => [x.deeds.reduce((a, d) => a + p[d + 1], 0), x.id]).sort((a, b) => b[0] - a[0])[0];
+    return best[0] > 0.6 ? best[1] : "";
   }
 
   // いちばんはっきりした癖（画面に出す用）。3つに1つより多く、3回以上していることだけ
@@ -130,5 +176,5 @@
     return list.sort((a, b) => b.score - a.score).slice(0, count);
   }
 
-  SF.habits = { SCENES, DEEDS, SIZE, createTable, isTable, createWatch, resetWatch, watch, features, strongest };
+  SF.habits = { SCENES, DEEDS, SIZE, createTable, isTable, createWatch, resetWatch, watch, sceneOf, guess, features, STYLES, styleOf, strongest, AIR, NEAR, FAR };
 })(globalThis);

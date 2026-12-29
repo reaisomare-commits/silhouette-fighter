@@ -7,6 +7,8 @@ const path = require("node:path");
 const fast = require("./forward.js");
 for (const f of ["constants", "rng", "input", "characters", "game", "combo", "combo-data", "setplay-data", "cpu-play", "cpu", "habits", "ai"]) require(path.join(__dirname, `../../src/core/${f}.js`));
 const SF = globalThis.SF;
+SF.aiData ||= {};
+SF.aiData.rate ||= JSON.parse(require("node:fs").readFileSync(path.join(__dirname, "habit-rate.json"), "utf8")); // 癖の人がすることの割合（read-table.js）
 const AI = SF.ai;
 const { CHARACTERS } = SF.characters;
 const PHASE = SF.game.PHASE;
@@ -31,16 +33,35 @@ function recorder(cap, width) {
   return { n: 0, cap, obs: new Float32Array(cap * width), tru: new Float32Array(cap * AI.TRUE), act: new Int32Array(cap), logp: new Float32Array(cap), rew: new Float32Array(cap), len: new Float32Array(cap), done: new Uint8Array(cap) };
 }
 
-// 癖のある人のまね：場面ごとに、決まった動きをくり返しやすくする。見てから動くのも、つよいCPUより遅い
-function habitPlayer(R) {
-  const strong = 2 + R(40) / 10; // 癖の強さ
-  const bias = SF.habits.SCENES.map(() => {
-    const row = new Array(SF.habits.DEEDS.length).fill(0);
-    if (R(100) < 75) row[R(row.length)] = strong;
-    if (R(100) < 30) row[R(row.length)] = strong * 0.8;
+// 癖のある人のまね：ふだんは強いAIと同じように戦うが、ついくり返してしまう「いつもの動き」がある。
+// 3人に2人は、どの場面でも同じことをしたがる人（跳んでばかり、投げてばかり など）。残りは、場面ごとに違う癖の人
+function habitPlayer(R, same = R(3) > 0, one = R(SF.habits.DEEDS.length)) {
+  const { SCENES, DEEDS } = SF.habits;
+  const much = () => 4 + R(50) / 10;
+  const k = much();
+  const bias = SCENES.map(() => {
+    const row = new Array(DEEDS.length).fill(0);
+    if (same) row[one] = k;
+    else if (R(10) < 7) row[R(DEEDS.length)] = much();
     return row;
   });
-  return { bias, see: AI.SEE + R(9) };
+  return { bias, see: AI.SEE + R(4), one: same ? one : -1 };
+}
+
+// 何試合か戦ったあとの、その人の記録のまね（学習の始めから、記録がたまった相手とも戦わせるため）。much＝記録の多さ
+function pastTable(R, habit, rate, much = R(3) === 0 ? 0 : 1 + R(12)) {
+  const table = SF.habits.createTable();
+  const { SCENES, DEEDS } = SF.habits;
+  for (let s = 0; s < SCENES.length; s++) {
+    const h = habit.bias[s].findIndex((v) => v > 0) + 1;
+    for (let k = R(2 * much + 1); k > 0; k--) {
+      let r = R(1 << 20) / (1 << 20);
+      let d = 0;
+      while (d < DEEDS.length - 1 && (r -= rate[(s * (DEEDS.length + 1) + h) * DEEDS.length + d]) >= 0) d += 1;
+      table[s][d] += 1;
+    }
+  }
+  return table;
 }
 
 function play(job) {
@@ -65,7 +86,8 @@ function play(job) {
       if (r < 0) break;
     }
     if (job.rounds) {
-      if (!person || person.left <= 0) person = { o, left: 1 + R(job.rounds), round: 0, table: SF.habits.createTable(), habit: o.kind === "habit" ? habitPlayer(R) : null };
+      if (!person || person.left <= 0) person = { o, left: 1 + R(job.rounds), round: 0, habit: o.kind !== "habit" ? null : job.one && job.one.length ? habitPlayer(R, true, job.one[R(job.one.length)]) : habitPlayer(R) };
+      if (!person.table) person.table = person.habit ? pastTable(R, person.habit, SF.aiData.rate[`${job.char}:${o.char}`]) : SF.habits.createTable();
       o = person.o;
       person.left -= 1;
       person.round += 1;
@@ -205,4 +227,4 @@ if (require.main === module) {
     console.log(JSON.stringify(job.type === "eval" ? evaluate(job) : play(job)));
   });
 }
-module.exports = { play, evaluate, load, habitPlayer };
+module.exports = { play, evaluate, load, habitPlayer, pastTable };
