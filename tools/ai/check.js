@@ -1,0 +1,61 @@
+// 学習AI（src/core/ai.js）の確認。node tools/ai/check.js
+const assert = require("node:assert");
+require("./rollout.js");
+const SF = globalThis.SF;
+const AI = SF.ai;
+const { BUTTON: B } = SF.input;
+const rng = SF.rng.createRng(5);
+const rnd = () => SF.rng.nextInt(rng, 2001) / 1000 - 1;
+const sizes = [AI.OBS, 16, 16, AI.N];
+let count = 0;
+for (let i = 0; i + 1 < sizes.length; i++) count += (sizes[i] + 1) * sizes[i + 1];
+const model = AI.modelFrom(sizes, Float32Array.from({ length: count }, () => rnd() * 0.3));
+
+// 1. 何も学んでいないモデルでも最後まで戦え、同じ種なら同じ試合になる。できない行動は選ばず、数字は変な値にならない
+const run = (seed) => {
+  const st = SF.game.createGame(seed, ["soma", "soma"]);
+  const ais = [0, 1].map((k) => AI.createAi(model, seed * 2 + k));
+  const used = new Set();
+  for (const ai of ais)
+    ai.onDecide = () => {
+      assert.ok(ai.mask[ai.action], AI.ACTIONS[ai.action].id);
+      assert.ok(ai.obs.every((v) => Number.isFinite(v) && Math.abs(v) < 20) && ai.logp <= 1e-6);
+      ai.mask.forEach((ok, i) => ok && used.add(i)); // 選べた行動（どれを選ぶかは学習していないモデルしだいなので、選べたかで見る）
+    };
+  for (let i = 0; i < 40000 && st.round.phase !== "matchEnd"; i++) {
+    if (i % 500 === 0) for (const f of st.fighters) f.gauge = SF.game.gaugeMax(f); // ゲージの行動も試せるように
+    SF.game.step(st, ais.map((a, k) => AI.input(a, st, k)));
+  }
+  assert.strictEqual(st.round.phase, "matchEnd");
+  return { hash: SF.game.hashState(st), used };
+};
+const first = run(1);
+assert.strictEqual(run(1).hash, first.hash);
+const used = new Set([1, 2, 3, 4, 5, 6].flatMap((s) => [...run(s).used]));
+assert.deepStrictEqual(AI.ACTIONS.filter((_, i) => !used.has(i)).map((a) => a.id), [], "一度も選べない行動がある");
+
+// 2. 相手の様子は遅れて見える：相手が弱を出しても、10フレームは見るものが変わらず、技の種類は15フレームでわかる
+const watch = (press) => {
+  const st = SF.game.createGame(1, ["soma", "soma"], { intro: false });
+  st.fighters[0].x = 30000;
+  st.fighters[1].x = 60000;
+  const zero = AI.modelFrom([AI.OBS, AI.N], new Float32Array((AI.OBS + 1) * AI.N));
+  zero.b[0][0] = 1000; // いつも「何もしない」を選ぶ
+  const ai = AI.createAi(zero, 1);
+  const seen = [];
+  ai.onDecide = () => seen.push([st.frame, Array.from(ai.obs)]);
+  for (let i = 0; i < 60; i++) SF.game.step(st, [AI.input(ai, st, 0), press && i === 20 ? B.HEAVY : 0]);
+  return seen;
+};
+const [calm, hit] = [watch(false), watch(true)];
+const diff = calm.map(([t, a], i) => [t, a.some((v, j) => v !== hit[i][1][j])]).find(([, d]) => d);
+assert.ok(diff && diff[0] >= 21 + AI.SEE && diff[0] <= 21 + AI.SEE + AI.HOLD, `相手の動きが見えるのが早すぎるか遅すぎる ${diff}`);
+// 3. 学習の道具が使う速い計算（forward.js）は、ゲームの中の計算と同じ答えになる
+const quick = require("./forward.js")({ ...model });
+for (let k = 0; k < 20; k++) {
+  const x = Float32Array.from({ length: AI.OBS }, () => (rnd() > 0 ? rnd() : 0));
+  const a = Array.from(AI.forward(model, x, model.acts));
+  const b = quick.run(x);
+  a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-4, `速い計算の答えが違う ${v} ${b[i]}`));
+}
+console.log(`OK: 学習AI（見るもの ${AI.OBS}個・行動 ${AI.N}種類。同じ種なら同じ試合、できる行動だけを選ぶ、相手は${AI.SEE}フレーム遅れて見える）`);

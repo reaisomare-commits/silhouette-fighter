@@ -27,11 +27,15 @@
 
   // ---- キーコンフィグ：割り当てはこのブラウザ（localStorage）に保存する ----
   const KC = SF.keyconfig;
-  const KEYS_STORE = "silhouette-fighter.keys";
+  const KEYS_STORE = "silhouette-fighter.keys4";
+  const OLD_KEYS_STORE = "silhouette-fighter.keys"; // ver 0.11.7 までの3ボタンの割り当て
   function loadBindings() {
     try {
       const text = root.localStorage.getItem(KEYS_STORE);
-      return KC.fromSaved(text ? JSON.parse(text) : null);
+      if (text) return KC.fromSaved(JSON.parse(text));
+      // 3ボタンのころの割り当てからは、移動・しゃがみ・ジャンプだけ引き継ぐ（攻撃ボタンの並びが変わったため）
+      const old = JSON.parse(root.localStorage.getItem(OLD_KEYS_STORE) || "null");
+      return KC.fromSaved(old && { LEFT: old.LEFT, RIGHT: old.RIGHT, DOWN: old.DOWN, JUMP: old.JUMP });
     } catch (e) {
       return KC.defaults(); // 保存できない設定のブラウザや、こわれたデータのときは初期値
     }
@@ -76,6 +80,31 @@
   const pauseItems = () => ["つづける", `BGM：${sound.levelLabel("bgm")}`, `効果音：${sound.levelLabel("sfx")}`, "資料を見る", "キャラ選択にもどる", "タイトルにもどる"];
   const END_ITEMS = ["もう一度", "キャラ選択にもどる", "タイトルにもどる"];
 
+  // ---- 癖読みが覚えた、プレイヤーの癖。使ったキャラごとに、このブラウザ（localStorage）に保存する ----
+  const HABIT_STORE = "silhouette-fighter-habits";
+  let habits = {};
+  try {
+    habits = JSON.parse(root.localStorage.getItem(HABIT_STORE) || "{}") || {};
+  } catch (e) {
+    habits = {};
+  }
+  const habitTable = (charId) => (habits[charId] = SF.habits.isTable(habits[charId]) ? habits[charId] : SF.habits.createTable());
+  // 試合が終わったら保存して、いちばんはっきりした癖を知らせる
+  function saveHabits() {
+    const i = cpus.findIndex((c) => c && c.ai);
+    if (i < 0 || cpus[1 - i]) return; // プレイヤーと戦ったときだけ
+    try {
+      root.localStorage.setItem(HABIT_STORE, JSON.stringify(habits));
+    } catch (e) {
+      // 保存できなくても、開いている間は覚えている
+    }
+    // 専門のモデルを使うほど種類がはっきりしていれば、それを出す。なければ、いちばん多い癖を出す
+    const style = SF.habits.STYLES.find((x) => x.id === cpus[i].ai.style);
+    const [h] = SF.habits.strongest(cpus[i].table, 1);
+    if (style) toast = { text: `読まれている癖：${style.label}${h ? `（${h.scene}に「${h.deed}」${Math.round(h.rate * 100)}%）` : ""}`, life: 420 };
+    else if (h) toast = { text: `読まれている癖：${h.scene}に「${h.deed}」${Math.round(h.rate * 100)}%`, life: 420 };
+  }
+
   let matchCount = 0;
   let counted = false; // この試合を学習AIの「学んだ試合数」に数えたか
   // 学習AIが出ている試合か。学習AIは、出ている試合（対戦・観戦・トレーニング）すべてから学ぶ
@@ -103,7 +132,8 @@
           alpha: SF.learnTrain.PLAYER_ALPHA,
         });
       }
-      return SF.cpu.createCpu(lv, seed + matchCount * 2 + i);
+      const human = SF.cpu.LEVELS[lv].model && (config.mode === "pvc" || config.mode === "training");
+      return SF.cpu.createCpu(lv, seed + matchCount * 2 + i, human ? { table: habitTable(config.chars[1 - i]) } : {});
     });
     counted = false;
     overlay = null;
@@ -167,7 +197,7 @@
     m[bindings.RIGHT] = "right";
     m[bindings.JUMP] = "ok";
     m[bindings.LIGHT] = "ok";
-    m[bindings.HEAVY] = "back";
+    m[bindings.MEDIUM] = "back";
     MENU_KEYS = Object.assign(m, FIXED_MENU_KEYS); // 矢印キー・Enter・Esc を優先する
     updateHelp();
   }
@@ -337,7 +367,9 @@
       return input;
     });
     if (config.mode === "cvc") input = inputs[0];
-    if (fullGauge) state.fighters[0].gauge = SF.game.GAUGE_FULL;
+    if (fullGauge) state.fighters[0].gauge = SF.game.gaugeMax(state.fighters[0]);
+    // ゲージを使う練習相手（ゲージガード・バースト・ゲージ技）は、いつも満タン
+    if (useDummy && config.mode === "training" && ["attack", "gaugeGuard", "burst"].includes(SF.dummy.MODES[dummy.mode].id)) state.fighters[1].gauge = SF.game.gaugeMax(state.fighters[1]);
     SF.game.step(state, inputs);
     sound.observe(state);
 
@@ -348,6 +380,7 @@
         SF.learnPage.playerBrain().played += 1;
         SF.learnPage.savePlayerBrain();
       }
+      if (endTimer === 0) saveHabits();
       endTimer += 1;
       if (endTimer >= END_MENU_DELAY && !overlay) overlay = { kind: "end", items: END_ITEMS, cursor: 0 };
     } else endTimer = 0;

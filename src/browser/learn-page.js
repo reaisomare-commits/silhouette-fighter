@@ -188,7 +188,7 @@
 
   function showInfo() {
     const brain = L.currentBrain();
-    const ids = Object.keys(SF.characters.CHARACTERS);
+    const ids = SF.characters.LEGACY_IDS;
     const rows = [];
     for (const me of ids) {
       for (const opp of ids) {

@@ -7,6 +7,33 @@ require("../src/core/constants.js");
 require("../src/core/rng.js");
 require("../src/core/input.js");
 require("../src/core/characters.js");
+// 確認版のジャンプの踏み切り（BATTLE.preJump）は、このチェックでは切る（ジャンプのフレームを数える確かめが多いため）。
+// 踏み切りの動きは tools/tuning-check.js で確かめる
+globalThis.SF.characters.BATTLE.preJump = 0;
+// 「地上で空中攻撃を3発受けたらダウン」（BATTLE.airGroundDown）も切る（入っている連続技のデータは ver 0.16.0 の動きで探したもの）
+globalThis.SF.characters.BATTLE.airGroundDown = 0;
+globalThis.SF.characters.BATTLE.trapMid = false; // 罠は ver 0.16.0 と同じ下段で確かめる
+// 確認版4の共通の変更も、このチェックでは ver 0.16.0 の数字に戻す（新しい動きは tools/tuning-check.js で確かめる）
+Object.assign(globalThis.SF.characters.BATTLE, { airDropInPlace: false, holdFollowUp: false });
+globalThis.SF.characters.BATTLE.cancel.cost = 0.5;
+globalThis.SF.characters.BATTLE.kongo.reach = 30;
+globalThis.SF.characters.BATTLE.hyakki.every = 60;
+{
+  // ゴウ・ゲンマの技の数字も ver 0.16.0 に戻す
+  const C = globalThis.SF.characters.CHARACTERS;
+  const g = C.gou4.moves;
+  Object.assign(C.gou4.forwardDash, { invincible: 0, cancelAny: false, cancelScale: 0 });
+  Object.entries({ standLight: 7, crouchLight: 7, standMedium: 10, crouchMedium: 10, standHeavy: 18, crouchHeavy: 13 }).forEach(([k, v]) => (g[k].startup = v));
+  g.standHeavy.armor = { from: 1, to: 16 };
+  g.stompHeavy.startup = 30;
+  Object.assign(C.gou4.backDash, { frames: 10, speed: 4.6, recovery: 14, invincible: 6 });
+  Object.keys(g).forEach((k) => { if (/^(grab|lift|airGrab)(Light|Medium|Heavy)$/.test(k)) g[k].damage -= 50; });
+  const m = C.genma4.moves;
+  delete m.orbLight.projectile.homing;
+  delete m.orbHeavy.projectile.homing;
+  m.pillarHeavy.hold = { frames: 24, rise: 2.5, slam: 16 };
+  for (const k of ["pillarLight", "pillarMedium", "pillarHeavy"]) { m[k].emergeInvincible = m[k].airInvincible; delete m[k].airInvincible; }
+}
 require("../src/core/game.js");
 require("../src/core/dummy.js");
 
@@ -1229,6 +1256,7 @@ function combo(att, def, first, steps, gap = 60, guard = 0) {
   const rates = [];
   for (let n = 1; n <= 12; n++) rates.push(SF.game.comboRate(n));
   assert.deepStrictEqual(rates, [100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 10, 10]);
+  assert.deepStrictEqual([2, 5, 9].map((n) => SF.game.comboRate(n, 30)), [60, 30, 10]); // 投げ・キャンセルの分を引いても10%より下がらない
   console.log(`OK コンボ補正: ${rates.join("%→")}%`);
 }
 
@@ -1438,6 +1466,8 @@ function combo(att, def, first, steps, gap = 60, guard = 0) {
 }
 
 // 6. CPU（よわい・ふつう・つよい・学習AI）
+// 連続技・セットプレイのデータは、ver 0.16.0 の数字で探したもの（tools/fixtures）を使う。確認版の数字で探し直した src/core のものは tools/tuning-check.js で確かめる
+for (const f of ["combo", "fixtures/combo-data-0.16.0", "fixtures/setplay-data-0.16.0", "cpu-play", "setplay"]) require(f.startsWith("fixtures/") ? `./${f}.js` : `../src/core/${f}.js`);
 require("../src/core/cpu.js");
 require("../src/core/learn.js");
 require("../src/core/learn-train.js");
@@ -1637,6 +1667,8 @@ require("../src/core/learned-data.js");
 {
   require("../src/core/menu.js");
   const M = SF.menu;
+  // ここから先の古い確認は、3ボタンのキャラ全員を選べる状態で行う（ソウマの確認だけ、そのつど切り替える）
+  SF.characters.roster.active = SF.characters.LEGACY_IDS;
   const go = (menu, ...actions) => actions.map((a) => M.press(menu, a)).pop();
 
   // モードは「対戦・トレーニング・資料」の3つ
@@ -1725,7 +1757,7 @@ require("../src/core/learned-data.js");
   // 画面：強攻撃を K にする → 次の行（必殺技）へ進む
   const b = KC.defaults();
   const sc = KC.createScreen();
-  for (let i = 0; i < 5; i++) KC.press(sc, b, "down");
+  for (let i = 0; i < 6; i++) KC.press(sc, b, "down");
   assert.strictEqual(KC.ROWS[sc.cursor].id, "HEAVY");
   KC.press(sc, b, "ok");
   assert.ok(sc.waiting, "Enterでキー待ちにならない");
@@ -1738,7 +1770,28 @@ require("../src/core/learned-data.js");
   KC.press(sc, b, "ok");
   KC.pressKey(sc, b, "KeyU");
   assert.strictEqual(b.SPECIAL, "KeyU");
-  assert.strictEqual(b.LIGHT, "KeyO", "同じキーにしたとき入れ替わらない");
+  assert.strictEqual(b.LIGHT, "KeyP", "同じキーにしたとき入れ替わらない");
+  // 同時押しの操作：1つのキーに割り当てられ、Delete でなしにもどる。移動や攻撃のキーは取らない
+  {
+    const c = KC.defaults();
+    const s2 = KC.createScreen();
+    KC.press(s2, c, "right");
+    KC.press(s2, c, "down");
+    assert.strictEqual(KC.ROWS[s2.cursor].id, "CANCEL");
+    KC.press(s2, c, "ok");
+    assert.strictEqual(KC.pressKey(s2, c, "KeyU"), null);
+    assert.ok(s2.waiting && c.LIGHT === "KeyU" && !c.CANCEL, "攻撃のキーがなくなる");
+    KC.pressKey(s2, c, "KeyL");
+    assert.strictEqual(c.CANCEL, "KeyL");
+    assert.strictEqual(KC.keyToButton(c).KeyL, B.CANCEL);
+    assert.deepStrictEqual(KC.fromSaved(JSON.parse(JSON.stringify(KC.toSaved(c)))), c);
+    KC.press(s2, c, "up");
+    KC.press(s2, c, "ok");
+    assert.deepStrictEqual(KC.pressKey(s2, c, "Delete"), { changed: true });
+    assert.deepStrictEqual(c, KC.DEFAULTS);
+    KC.press(s2, c, "left");
+    assert.strictEqual(KC.ROWS[s2.cursor].id, "RIGHT");
+  }
   // Esc でキー待ちをやめると変わらない
   KC.press(sc, b, "up");
   KC.press(sc, b, "ok");
@@ -1768,7 +1821,7 @@ require("../src/core/learned-data.js");
   };
   key("keydown", "KeyU");
   key("keydown", "KeyI");
-  assert.strictEqual(kb.read(), B.LIGHT | B.HEAVY, "初期値のキーで投げが入らない");
+  assert.strictEqual(kb.read(), B.LIGHT | B.MEDIUM, "初期値のキーで投げが入らない");
   key("keyup", "KeyU");
   key("keyup", "KeyI");
   kb.setBindings(Object.assign(KC.defaults(), { LIGHT: "KeyJ", HEAVY: "KeyK", SPECIAL: "KeyL" }));
@@ -1789,7 +1842,7 @@ require("../src/core/learned-data.js");
   key("keydown", "KeyJ");
   key("keyup", "KeyJ");
   assert.strictEqual(kb.read(), B.LIGHT, "一瞬の押しを取りこぼす");
-  assert.ok(kb.isBound("KeyL") && !kb.isBound("KeyO"));
+  assert.ok(kb.isBound("KeyL") && !kb.isBound("KeyP"));
   console.log("OK キーコンフィグ: キーを変える・入れ替え・Escでやめる・保存と読み込み・初期値にもどす、変えたキーで投げ・ため・一瞬の押しが入る");
 }
 
@@ -1954,10 +2007,10 @@ require("../src/core/autobattle.js");
   L.tableFor(guided, "kagetsu", "rin");
   const guidedRate = winRate(guided, 40);
   assert.ok(guidedRate > before, `方針の手がかりを入れても強くならない（${before}% → ${guidedRate}%）`);
-  for (const id of Object.keys(SF.characters.CHARACTERS)) assert.ok(SF.learnTrain.POLICY[id], `${id} の方針がない`);
+  for (const id of SF.characters.LEGACY_IDS) assert.ok(SF.learnTrain.POLICY[id], `${id} の方針がない`);
 
   // ゲームに入っている学習データの学習AIは「つよい」CPUにしっかり勝つ（どの組み合わせでも）
-  const ids = Object.keys(SF.characters.CHARACTERS);
+  const ids = SF.characters.LEGACY_IDS;
   const def = [];
   for (const me of ids) {
     for (const opp of ids) {
@@ -2829,6 +2882,7 @@ require("../src/core/autobattle.js");
       else (b.x = L1[0] + SF.rng.nextInt(r, 40) * S), (a.x = b.x + (60 + SF.rng.nextInt(r, 150)) * S);
       const hold = [0, 0];
       const len = [0, 0];
+      let dived = false;
       for (let i = 0; i < 1200; i++) {
         for (const f of st.fighters) if (f.charId === "kage" && SF.rng.nextInt(r, 3) === 0) f.gauge = SF.game.GAUGE_FULL;
         for (let k = 0; k < 2; k++) {
@@ -2838,6 +2892,8 @@ require("../src/core/autobattle.js");
           if (SF.rng.nextInt(r, 3) === 0) v = (v & ~(BUTTON.LEFT | BUTTON.RIGHT)) | (SF.rng.nextInt(r, 2) ? BUTTON.LEFT : BUTTON.RIGHT);
           hold[k] = v;
         }
+        const stopped = st.hitstop > 0; // このフレームは止まっていて、誰も動かないか
+        const divedBefore = a.pose === POSE.SHADOW || b.pose === POSE.SHADOW;
         SF.game.step(st, hold);
         frames++;
         const where = () => `${c0}対${c1} 種${seed} ${i}F 左(${a.x / S},${a.pose}) 右(${b.x / S},${b.pose})`;
@@ -2845,11 +2901,17 @@ require("../src/core/autobattle.js");
           const L = lim(f.charId);
           assert.ok(f.x >= L[0] && f.x <= L[1], `本人が画面の外に出た: ${where()}`);
         }
-        if (a.onGround && b.onGround && !noPush.has(a.pose) && !noPush.has(b.pose)) assert.ok(Math.abs(a.x - b.x) >= gap(a.charId, b.charId) - S, `本人どうしが重なった: ${where()}`);
+        // 位置が入れ替わる技（ソウマの踏雷肘・転）ですれ違っている間は重なってよい（動き終わったら重ならない）
+        // 影潜りで重なったまま攻撃を受けたときは、止まっている間（ヒットストップ）だけ重なっていて、動き出したら離れる
+        if (!stopped) dived = divedBefore && st.hitstop > 0;
+        // 消えている間（ゲンマの影渡りなど）は相手をすり抜ける
+        const gone = (f) => { const m = f.move && CH[f.charId].moves[f.move]; return !!(m && m.teleport && f.moveFrame > m.teleport.mark && f.moveFrame <= m.teleport.at); };
+        const crossing = !!(a.glide || b.glide) || dived || gone(a) || gone(b);
+        if (!crossing && a.onGround && b.onGround && !noPush.has(a.pose) && !noPush.has(b.pose)) assert.ok(Math.abs(a.x - b.x) >= gap(a.charId, b.charId) - S, `本人どうしが重なった: ${where()}`);
         for (let k = 0; k < 2; k++) {
           const c = st.fighters[k].clone;
           const o = st.fighters[1 - k];
-          if (!c) continue;
+          if (!c || crossing) continue; // 分身は鏡写しなので、すれ違っている間は分身も重なる
           cloneFrames++;
           const L = lim(c.charId);
           if (c.x < L[0] || c.x > L[1]) offscreen++;
@@ -2877,6 +2939,1544 @@ require("../src/core/autobattle.js");
     assert.ok(k.clone.x < o.x && o.x - k.clone.x >= gap("kage", "kagetsu"), `飛び越したあと影と分身が重なる（影${k.x / S}・相手${o.x / S}・分身${k.clone.x / S}）`);
   }
   console.log(`OK 画面端の重なり: カゲが出る${pairs.length}組×12試合（${frames}F、分身がいた${cloneFrames}F・うち画面の外${offscreen}F）で、本人どうし・分身と相手・影と分身が地上で重ならず、本人は画面の中。端に追い詰めて飛び越すと分身は反対側へ`);
+}
+
+// ソウマ（4ボタンのキャラ）：弱中強・必殺技3つ・投げ・つなぎ・対空・CPU
+{
+  const { roster, LEGACY_IDS, CHARACTERS: CH4, throwButtons } = SF.characters;
+  const legacyRoster = roster.active;
+  roster.active = ["soma"];
+  const B = SF.input.BUTTON;
+  const at = (gap) => {
+    const st = newGame(1, ["soma", "soma"]);
+    st.fighters[0].x = 400 * S;
+    st.fighters[1].x = (400 + gap) * S;
+    return st;
+  };
+  // 入力の並びを1フレームずつ入れて、出た技の名前を順に返す
+  const play = (st, frames, fn, other = () => 0) => {
+    const seen = [];
+    for (let i = 0; i < frames; i++) {
+      SF.game.step(st, [fn(i, st), other(i, st)]);
+      const m = st.fighters[0].move;
+      if (m && seen[seen.length - 1] !== m) seen.push(m);
+    }
+    return seen;
+  };
+  const once = (...seq) => (i) => seq[i] || 0;
+
+  // どのボタンでどの技が出るか（必殺技は方向で種類、ボタンで強さ）
+  const table = [
+    [B.LIGHT, "standLight"], [B.MEDIUM, "standMedium"], [B.HEAVY, "standHeavy"],
+    [B.DOWN | B.LIGHT, "crouchLight"], [B.DOWN | B.MEDIUM, "crouchMedium"], [B.DOWN | B.HEAVY, "crouchHeavy"],
+    [B.LIGHT | B.MEDIUM, "throw"],
+  ];
+  for (const [dir, type] of [[0, "shot"], [B.RIGHT, "rush"], [B.DOWN, "rise"], [B.DOWN | B.RIGHT, "rise"], [B.LEFT, "feint"]]) {
+    for (const [b, power] of [[B.LIGHT, "Light"], [B.MEDIUM, "Medium"], [B.HEAVY, "Heavy"]]) table.push([B.SPECIAL | dir | b, type + power]);
+  }
+  for (const [input, name] of table) assert.deepStrictEqual(play(at(400), 3, once(input)), [name], `${name} が出ない`);
+  assert.deepStrictEqual(play(at(400), 30, () => B.SPECIAL), [], "必殺技ボタンだけで技が出た");
+  // 必殺技ボタンを押したままでも、弱・中・強で出る。押す順が2Fまで前後しても同じ
+  assert.deepStrictEqual(play(at(400), 14, (i) => B.SPECIAL | (i === 10 ? B.HEAVY : 0)), ["shotHeavy"], "押したままで必殺技が出ない");
+  assert.strictEqual(play(at(400), 6, once(B.MEDIUM, B.MEDIUM, B.MEDIUM | B.SPECIAL)).pop(), "shotMedium", "必殺技ボタンが2F遅れると必殺技にならない");
+  assert.strictEqual(play(at(400), 6, once(B.LIGHT, B.LIGHT, B.LIGHT | B.MEDIUM)).pop(), "throw", "中が2F遅れると投げにならない");
+  // 空中の弱中強
+  for (const [b, name] of [[B.LIGHT, "airLight"], [B.MEDIUM, "airMedium"], [B.HEAVY, "airHeavy"]]) {
+    assert.deepStrictEqual(play(at(400), 20, (i) => (i === 0 ? B.JUMP : i === 8 ? b : 0)), [name], `${name} が出ない`);
+  }
+
+  // 当たって止まっている間に下＋中を押して、すぐ下を離しても、しゃがみ技になる
+  const early = at(70);
+  let pressed = 0;
+  const earlyMoves = play(early, 40, (i, st) => {
+    if (i === 0) return B.DOWN | B.LIGHT;
+    if (st.hitstop > 0 && !pressed) return (pressed = 1), B.DOWN | B.MEDIUM;
+    return 0;
+  });
+  assert.deepStrictEqual(earlyMoves, ["crouchLight", "crouchMedium"], `押したときの下が覚えられていない（${earlyMoves}）`);
+
+  // 決めた順番に、前の技が当たったら次を押す。戻り値：何発つながったか・減らした体力・終わりの状態
+  const combo = (route, gap, setup, other) => {
+    const st = at(gap);
+    if (setup) setup(st);
+    let k = 0;
+    let wait = false;
+    let best = 0;
+    for (let i = 0; i < 200; i++) {
+      const f = st.fighters[0];
+      let input = 0;
+      if (!wait && k < route.length && (k === 0 || (f.moveHit && st.hitstop === 0))) {
+        input = route[k++];
+        wait = true;
+      } else if (wait && !f.moveHit) wait = false;
+      else if (wait && f.moveHit && st.hitstop === 0 && f.moveFrame <= 2) wait = false;
+      SF.game.step(st, [input, other ? other(i, st) : 0]);
+      best = Math.max(best, st.comboInfo[0] ? st.comboInfo[0].hits : 0);
+    }
+    return { hits: best, damage: CH4.soma.health - st.fighters[1].health, st };
+  };
+  const R = B.RIGHT;
+  const P = B.SPECIAL;
+  const main = combo([B.LIGHT, B.LIGHT, B.MEDIUM, P | R | B.MEDIUM], 62);
+  assert.strictEqual(main.hits, 4, `弱弱中→踏雷肘・運がつながらない（${main.hits}ヒット）`);
+  const turn = combo([B.LIGHT, B.LIGHT, B.MEDIUM, P | R | B.HEAVY], 62);
+  assert.strictEqual(turn.hits, 4, `弱弱中→踏雷肘・転がつながらない（${turn.hits}ヒット）`);
+  const low = combo([B.DOWN | B.LIGHT, B.DOWN | B.LIGHT, B.DOWN | B.MEDIUM, B.DOWN | B.HEAVY], 62);
+  assert.strictEqual(low.hits, 4, `下段の連続技がつながらない（${low.hits}ヒット）`);
+  const poke = combo([B.DOWN | B.MEDIUM, P | R | B.MEDIUM], 108);
+  assert.strictEqual(poke.hits, 2, `先端のすね払いから踏雷肘がつながらない（${poke.hits}ヒット）`);
+  // キャンセルできない技（立ち強・しゃがみ強）からは必殺技につながらない
+  for (const b of [B.HEAVY, B.DOWN | B.HEAVY]) assert.strictEqual(combo([b, P | B.HEAVY], 80).hits, 1, "キャンセルできない技からつながった");
+
+  // 運ぶ・入れ替わる：中は相手を大きく運んで自分もついて行く。強は左右が入れ替わる（画面端でも画面の中で重ならない）
+  const f2 = (st) => [st.fighters[0].x / S, st.fighters[1].x / S];
+  const solo = (input, gap, x0 = 400) => combo([input], gap, (st) => st.fighters.forEach((f, i) => (f.x = (x0 + i * gap) * S))).st;
+  const [ca, cb] = f2(solo(P | R | B.MEDIUM, 100));
+  assert.ok(cb - 500 >= 180 && cb - ca <= 70, `踏雷肘・運で運べていない（${ca}・${cb}）`);
+  for (const x0 of [400, 760]) {
+    const [sa, sb] = f2(solo(P | R | B.HEAVY, 100, x0));
+    assert.ok(sa - sb >= 54 && sa <= 893, `踏雷肘・転で入れ替わらない（${sa}・${sb}）`);
+  }
+
+  // 飛び道具は画面に1つまで。強いボタンほど速い
+  const shots = at(500);
+  play(shots, 70, (i) => (i % 2 === 0 ? P | B.LIGHT : 0));
+  assert.ok(shots.projectiles.length <= 1, "環気が2つ出た");
+  const speeds = ["shotLight", "shotMedium", "shotHeavy"].map((k) => CH4.soma.moves[k].projectile.speed);
+  assert.ok(speeds[0] < speeds[1] && speeds[1] < speeds[2], "環気の速さの順がちがう");
+  // 霞抜けは飛び道具をすり抜けて当たる。落雷踵はしゃがみガードで防げない。退き払いは立ちガードで防げない
+  const dodge = at(300);
+  play(dodge, 90, (i) => (i === 14 ? P | B.LEFT | B.MEDIUM : i > 14 && i < 40 ? B.RIGHT : 0), once(P | B.HEAVY));
+  assert.strictEqual(dodge.fighters[0].health, CH4.soma.health, "霞抜けが飛び道具をすり抜けない");
+  for (const [b, guard, name] of [[B.HEAVY, B.DOWN | B.RIGHT, "落雷踵"], [B.LIGHT, B.RIGHT, "退き払い"]]) {
+    const st = at(90);
+    // 相手は下がってしまうので、当たる少し前だけガードを押す
+    play(st, 60, once(P | B.LEFT | b), (i) => (i >= 12 ? guard : 0));
+    assert.ok(st.fighters[1].health < CH4.soma.health - 20, `${name} が逆のガードで防がれた`);
+  }
+
+  // 対空の役割：弱＝真上から来た相手を立ったまま落とす、中＝遠めの跳びに届く、強＝打撃を無敵で割り込む
+  const versusJump = (gap, press, input) => {
+    const st = at(gap);
+    play(st, 90, (i) => (i === press ? input : 0), (i) => (i === 0 ? B.JUMP | B.LEFT : i === press - 2 ? B.HEAVY : 0));
+    return st;
+  };
+  const reach = [B.LIGHT, B.MEDIUM, B.HEAVY].map((b) => versusJump(330, 24, P | B.DOWN | b).fighters[1].health < CH4.soma.health);
+  assert.deepStrictEqual(reach, [false, true, false], `遠めの跳びに届くのは中だけのはず（${reach}）`);
+  for (const b of [B.LIGHT, B.MEDIUM, B.HEAVY]) {
+    const st = versusJump(170, 24, P | B.DOWN | b);
+    assert.strictEqual(st.fighters[0].health, CH4.soma.health, "天衝掌が跳び込みに負けた");
+    assert.ok(st.fighters[1].health < CH4.soma.health, "天衝掌が跳び込みに当たらない");
+  }
+  const reversal = [B.LIGHT, B.HEAVY].map((b) => {
+    const st = at(80);
+    play(st, 60, (i) => (i === 7 ? P | B.DOWN | b : 0), once(B.HEAVY)); // 相手の立ち強（発生12F）の途中に合わせる
+    return st.fighters[0].health === CH4.soma.health && st.fighters[1].health < CH4.soma.health;
+  });
+  assert.strictEqual(reversal[1], true, "天衝掌・極で割り込めない");
+
+  // 空中の相手への当たり方：立ったまま着地する技と、ダウンする技
+  const airHit = (input, gap = 70, dy = 60, setup = null) => {
+    const st = at(gap);
+    const d = st.fighters[1];
+    d.onGround = false;
+    d.pose = POSE.JUMP;
+    d.y -= dy * S;
+    d.vy = -3 * S;
+    if (setup) setup(d);
+    play(st, 90, once(input), () => (setup ? B.RIGHT : 0));
+    return st;
+  };
+  const posesOf = (input) => {
+    const st = at(70);
+    const d = st.fighters[1];
+    Object.assign(d, { onGround: false, pose: POSE.JUMP, y: d.y - 60 * S, vy: -3 * S });
+    const poses = new Set();
+    for (let i = 0; i < 90; i++) {
+      SF.game.step(st, [i === 0 ? input : 0, 0]);
+      poses.add(d.pose);
+    }
+    return poses;
+  };
+  const lightAir = posesOf(B.LIGHT);
+  assert.ok(lightAir.has(POSE.AIR_HIT) && !lightAir.has(POSE.DOWN), "弱を空中で受けたのに立ったまま着地しない");
+  const heavyAir = posesOf(B.HEAVY);
+  assert.ok(heavyAir.has(POSE.LAUNCH) && heavyAir.has(POSE.DOWN), "強を空中で受けたのにダウンしない");
+
+  // 空中ガード：後ろを押していれば防げる。できない技（立ち強・対空）と、空中攻撃を出している間は防げない
+  const guardAir = (input) => {
+    const st = airHit(input, 70, 60, () => {});
+    return CH4.soma.health - st.fighters[1].health;
+  };
+  assert.strictEqual(guardAir(B.LIGHT), 0, "空中ガードできない");
+  assert.strictEqual(guardAir(B.HEAVY), 95, "空中ガードできない技が防がれた");
+  assert.strictEqual(guardAir(P | B.DOWN | B.LIGHT), 75, "対空技が空中ガードされた");
+  const landing = airHit(B.LIGHT, 70, 60, () => {});
+  assert.ok(landing.fighters[1].onGround && landing.fighters[1].stun === 0 && landing.fighters[1].pose !== POSE.BLOCK, "空中ガードのあと固まったまま");
+
+  // 空中攻撃は足元より下に当たらない。弱は当たると3発までつながり、外れたらつながらない。落とし蹴りはしゃがみにも当たる
+  for (const k of ["airLight", "airMedium", "airHeavy"]) assert.ok(CH4.soma.moves[k].hitbox.y1 >= 0, `${k} が足元より下に当たる`);
+  let lights = 0;
+  const chainSt = at(60);
+  for (let i = 0; i < 90; i++) {
+    const before = chainSt.fighters[0].airLights;
+    SF.game.step(chainSt, [i === 0 ? B.JUMP : chainSt.fighters[0].onGround ? 0 : i >= 22 && i % 2 === 0 ? B.LIGHT : 0, 0]);
+    lights = Math.max(lights, before, chainSt.fighters[0].airLights);
+  }
+  assert.ok(lights >= 2 && lights <= 3, `空中の弱がつながらない（${lights}発）`);
+  assert.strictEqual((() => { let n = 0; const st = at(400); for (let i = 0; i < 60; i++) { SF.game.step(st, [i === 0 ? B.JUMP : i % 2 === 0 && !st.fighters[0].onGround ? B.LIGHT : 0, 0]); n = Math.max(n, st.fighters[0].airLights); } return n; })(), 1, "空中の弱が空振りでつながった");
+  const dive = at(200);
+  play(dive, 70, (i) => (i === 0 ? B.JUMP | R : i === 21 ? B.HEAVY : 0), () => B.DOWN);
+  assert.strictEqual(CH4.soma.health - dive.fighters[1].health, 85, "落とし蹴りがしゃがみに当たらない");
+
+  // カウンターヒット：相手の技の出だしに当てると、ダメージ1.2倍で、技ごとの効果がつく
+  //   相手は立ち強（発生12F）を出し、その途中に当てる
+  const counterBy = (input, gap, frames = 90) => {
+    const st = at(gap);
+    const d = st.fighters[1];
+    const m0 = CH4.soma.health;
+    let text = false;
+    let stun = 0;
+    let dizzy = false;
+    for (let i = 0; i < frames; i++) {
+      SF.game.step(st, [i === 0 ? input : 0, i === 2 ? B.HEAVY : 0]);
+      text = text || st.effects.some((e) => e.counter && e.kind === "text");
+      stun = Math.max(stun, d.stun);
+      dizzy = dizzy || d.dizzy;
+    }
+    return { st, text, stun, dizzy, damage: m0 - d.health };
+  };
+  const plainLight = at(60);
+  let plainStun = 0;
+  for (let i = 0; i < 40; i++) {
+    SF.game.step(plainLight, [i === 0 ? B.LIGHT : 0, 0]);
+    plainStun = Math.max(plainStun, plainLight.fighters[1].stun);
+  }
+  const cl = counterBy(B.LIGHT, 60);
+  assert.ok(cl.text && cl.damage === 36 && cl.stun === plainStun + 4, `弱のカウンターがちがう（${cl.damage}・${cl.stun}・${plainStun}）`);
+  // よろけ：立ち強のカウンターから、弱弱中→必殺技が入る
+  const heavyCh = combo([B.HEAVY], 90, null, (i) => (i === 6 ? B.HEAVY : 0));
+  assert.strictEqual(heavyCh.damage, 114, `立ち強のカウンターのダメージがちがう（${heavyCh.damage}）`);
+  const follow = (first, press, second, gap, at2) => {
+    const st = at(gap);
+    let hits = 0;
+    for (let i = 0; i < 160; i++) {
+      const f = st.fighters[0];
+      const free = SF.game.isFree(f) && f.landingTimer === 0 && i > 8 && f.onGround;
+      SF.game.step(st, [i === 0 ? first : free && i > at2 && st.hitstop === 0 && i % 2 === 0 ? second : 0, i === press ? B.HEAVY : 0]);
+      hits = Math.max(hits, st.comboInfo[0] ? st.comboInfo[0].hits : 0);
+    }
+    return hits;
+  };
+  assert.ok(follow(B.HEAVY, 6, B.MEDIUM, 90, 12) >= 2, "立ち強のカウンターのあとに連続技が入らない");
+  assert.ok(follow(P | R | B.HEAVY, 10, B.MEDIUM, 150, 18) >= 2, "踏雷肘・転のカウンターのあとに連続技が入らない");
+  // 浮かせ：対空の弱を空中攻撃の出だしに当てると浮き、着地までにもう1発だけ当たる
+  const juggleSt = at(80);
+  {
+    const d = juggleSt.fighters[1];
+    Object.assign(d, { onGround: false, pose: POSE.JUMP, y: d.y - 90 * S, vy: 0 });
+    let hits = 0;
+    for (let i = 0; i < 160; i++) {
+      const f = juggleSt.fighters[0];
+      const go = SF.game.isFree(f) && i > 5 && d.pose === POSE.LAUNCH;
+      SF.game.step(juggleSt, [i === 0 ? P | B.DOWN | B.LIGHT : go && i % 2 === 0 ? P | B.DOWN | B.MEDIUM : 0, i === 1 ? B.HEAVY : 0]);
+      hits = Math.max(hits, juggleSt.comboInfo[0] ? juggleSt.comboInfo[0].hits : 0);
+    }
+    assert.strictEqual(hits, 2, `浮かせたあとに1発だけ当たるはず（${hits}ヒット）`);
+  }
+
+  // ヒットストップ：弱＜中＜強で、前より長い
+  const stops = ["standLight", "standMedium", "standHeavy"].map((k) => SF.game.hitstopOf("soma", k, false));
+  assert.ok(stops[0] > SF.characters.BATTLE.hitstopHit && stops[0] < stops[1] && stops[1] < stops[2], `ヒットストップの長さがちがう（${stops}）`);
+
+  // 突進：弱は防がれても先に動ける。中・強は、防いだ側の一番速い技（掌打）が隙に当たる
+  const punished = (input, gap) => {
+    const st = at(gap);
+    const [f, d] = st.fighters;
+    let was = false;
+    let pressed = false;
+    for (let i = 0; i < 120; i++) {
+      if (d.pose === POSE.BLOCK) was = true;
+      const go = was && d.stun <= 1 && st.hitstop === 0 && !pressed;
+      if (go) pressed = true;
+      const busy = !!f.move;
+      SF.game.step(st, [i === 0 ? input : 0, go ? B.LIGHT : was ? 0 : B.RIGHT]);
+      if (f.health < CH4.soma.health) return busy;
+    }
+    return false;
+  };
+  for (const gap of [80, 110]) {
+    assert.strictEqual(punished(P | R | B.LIGHT, gap), false, "踏雷肘・刻が防がれて反撃された");
+    for (const b of [B.MEDIUM, B.HEAVY]) assert.strictEqual(punished(P | R | b, gap), true, "踏雷肘の中・強が防がれても反撃されない");
+  }
+
+  // 対空は地上も空中も、出だしから当たり始めまで無敵
+  for (const k of ["rise", "airRise"]) for (const w of ["Light", "Medium", "Heavy"]) {
+    const m = CH4.soma.moves[k + w];
+    assert.ok(m.emergeInvincible > m.startup - 1, `${m.name} の出だしに無敵でない時間がある`);
+  }
+  // 天衝掌・極は中攻撃からつながり、弱攻撃からはつながらない。当たったらジャンプで追いかけて空中コンボ
+  assert.strictEqual(combo([B.LIGHT, P | B.DOWN | B.HEAVY], 58).hits, 1, "弱から天衝掌・極がつながった");
+  assert.strictEqual(combo([B.DOWN | B.MEDIUM, P | B.DOWN | B.HEAVY], 58).hits, 2, "すね払いから天衝掌・極がつながらない");
+  const airCombo = (jump, end, x0) => {
+    const st = at(58);
+    st.fighters.forEach((f, i) => (f.x = (x0 + i * 58) * S));
+    const [f] = st.fighters;
+    const route = [B.LIGHT, B.LIGHT, B.MEDIUM, P | B.DOWN | B.HEAVY, jump, B.LIGHT, B.LIGHT, B.MEDIUM, end];
+    let k = 0;
+    let last = "";
+    let best = 0;
+    for (let i = 0; i < 280; i++) {
+      const key = f.move + f.airLights + f.chainLights;
+      let input = 0;
+      const afterJump = k > 0 && route[k - 1] === jump;
+      if (k < route.length && (k === 0 || (afterJump ? !f.onGround && f.vy > -11 * S : f.moveHit && st.hitstop === 0 && key !== last))) {
+        input = route[k++];
+        if (f.move) last = key;
+      }
+      SF.game.step(st, [input, 0]);
+      best = Math.max(best, st.comboInfo[0] ? st.comboInfo[0].hits : 0);
+    }
+    return { hits: best, damage: CH4.soma.health - st.fighters[1].health };
+  };
+  let air = null;
+  for (const x0 of [400, 830]) for (const jump of [B.JUMP, B.JUMP | R]) for (const end of [P | B.DOWN | B.HEAVY, P | R | B.MEDIUM, P | R | B.HEAVY]) {
+    air = airCombo(jump, end, x0);
+    assert.strictEqual(air.hits, 8, `空中コンボがつながらない（${air.hits}ヒット）`);
+  }
+
+  // 引き技は、退いている間やられる範囲が体の後ろ半分だけ
+  for (const b of [B.LIGHT, B.MEDIUM, B.HEAVY]) {
+    const st = at(300);
+    for (let i = 0; i < 5; i++) SF.game.step(st, [i === 0 ? P | B.LEFT | b : 0, 0]);
+    const h = SF.game.hurtbox(st.fighters[0]);
+    assert.ok(h.right - h.left <= 27 && h.right < st.fighters[0].x / S && !SF.game.limbHurtbox(st.fighters[0]), "引き技のやられる範囲が小さくならない");
+  }
+
+  // 空中の必殺技：方向とボタンで出る（後ろは方向なしと同じ）。1回のジャンプで1回だけ
+  for (const [dir, type] of [[0, "airShot"], [R, "airRush"], [B.DOWN, "airRise"], [B.LEFT, "airShot"]]) {
+    for (const [b, w] of [[B.LIGHT, "Light"], [B.MEDIUM, "Medium"], [B.HEAVY, "Heavy"]]) {
+      const seen = play(at(420), 60, (i, st) => (i === 0 ? B.JUMP : i === 14 ? P | dir | b : i > 32 && i % 2 === 0 && !st.fighters[0].onGround ? P | b : 0));
+      assert.deepStrictEqual(seen.filter((k) => k.startsWith("air")), [type + w], `${type + w} が出ない・2回出た（${seen}）`);
+    }
+  }
+  // 空中の球は斜め下へ飛び、強いボタンほど浅い角度で遠くに落ちる
+  const angle = ["Light", "Medium", "Heavy"].map((w) => CH4.soma.moves[`airShot${w}`].projectile).map((p) => Math.atan2(p.fall, p.speed));
+  assert.ok(angle[0] > angle[1] && angle[1] > angle[2] && angle[2] > 0.2, "空中の球の角度の順がちがう");
+  // 空渡り：真横にすり抜けて裏へ回り、相手の方を向いて、続けて空中攻撃が出せる
+  const cross = at(130);
+  let high = [];
+  const crossMoves = play(cross, 60, (i, st) => {
+    const f = st.fighters[0];
+    if (f.move === "airRushLight") high.push(f.y);
+    return i === 0 ? B.JUMP : i === 16 ? P | R | B.LIGHT : f.airSpecialUsed && !f.move && f.vy > 5 * S ? B.HEAVY : 0;
+  });
+  assert.deepStrictEqual(crossMoves, ["airRushLight", "airHeavy"], `空渡りのあとに空中攻撃が出ない（${crossMoves}）`);
+  assert.ok(new Set(high.slice(0, 11)).size === 1 && cross.fighters[0].x > cross.fighters[1].x, "空渡りで真横に動いて裏へ回れない");
+  assert.ok(cross.fighters[1].health < CH4.soma.health, "空渡りのあとの空中攻撃が裏から当たらない");
+  // 空雷肘・墜：斜め下に飛び込み、当たるとダウン。防がれると先に動かれる
+  const drop = (guard) => {
+    const st = at(165);
+    let down = false;
+    let turn = 0;
+    play(st, 90, (i) => (i === 0 ? B.JUMP : i === 14 ? P | R | B.HEAVY : 0), (i, s2) => {
+      const [f, d] = s2.fighters;
+      down = down || d.pose === POSE.DOWN;
+      if (guard && !turn && i > 40 && d.stun === 0 && d.pose !== POSE.BLOCK && f.landingTimer > 0) turn = f.landingTimer;
+      return guard && i > 14 && i < 45 ? B.RIGHT : 0;
+    });
+    return { down, turn, damage: CH4.soma.health - st.fighters[1].health };
+  };
+  assert.ok(drop(false).down, "空雷肘・墜でダウンしない");
+  const dropped = drop(true);
+  assert.ok(!dropped.down && dropped.turn >= 8, `空雷肘・墜を防いでも不利にならない（${JSON.stringify(dropped)}）`);
+
+  // 投げと投げ抜け（弱＋中）
+  const th = at(60);
+  play(th, 60, once(B.LIGHT | B.MEDIUM));
+  assert.strictEqual(CH4.soma.health - th.fighters[1].health, 120, "投げのダメージがちがう");
+  const tech = at(60);
+  play(tech, 60, once(B.LIGHT | B.MEDIUM), (i, st) => (st.fighters[1].pose === POSE.THROWN && st.frame % 2 ? throwButtons("soma") : 0));
+  assert.strictEqual(tech.fighters[1].health, CH4.soma.health, "弱＋中で投げ抜けできない");
+
+  // メニュー：選べるのはソウマだけで、強さは よわい・ふつう・つよい・癖読み（前の学習AIは出ない）
+  const menu = SF.menu.createMenu(true);
+  assert.deepStrictEqual(SF.menu.charIds(menu), ["soma"]);
+  assert.deepStrictEqual(SF.menu.levels().map((lv) => lv.id), ["easy", "normal", "hard", "read"]);
+  menu.modeCursor = 0;
+  menu.screen = SF.menu.SCREEN.SELECT;
+  menu.cursor = SF.menu.rows(menu).findIndex((x) => x.kind === "level");
+  for (let i = 0; i < 5; i++) SF.menu.press(menu, "right");
+  assert.strictEqual(SF.cpu.LEVELS[SF.menu.matchConfig(menu).levels[1]].id, "read", "癖読みを選べない");
+  SF.menu.press(menu, "left");
+  assert.strictEqual(SF.cpu.LEVELS[SF.menu.matchConfig(menu).levels[1]].id, "hard");
+  assert.ok(SF.menu.partners().every((x) => !/学習/.test(x.label)), "学習AIが選べてしまう");
+
+  // CPU同士：強い方が勝ち越し、試合が終わり、通常技と必殺技がひととおり使われる
+  const used = new Set();
+  const wins = [0, 0];
+  for (let n = 0; n < 40; n++) {
+    const st = SF.game.createGame(n + 1, ["soma", "soma"], { record: true });
+    const lv = n % 2 ? [0, 2] : [2, 0];
+    const cpus = lv.map((l, i) => SF.cpu.createCpu(l, n * 2 + i));
+    for (let i = 0; i < 60 * 60 * 6 && st.round.phase !== SF.game.PHASE.MATCH_END; i++) SF.game.step(st, [SF.cpu.input(cpus[0], st, 0), SF.cpu.input(cpus[1], st, 1)]);
+    assert.strictEqual(st.round.phase, SF.game.PHASE.MATCH_END, "ソウマ同士の試合が終わらない");
+    if (st.round.matchWinner !== "draw") wins[lv[st.round.matchWinner] === 2 ? 1 : 0] += 1;
+    st.log.moves.forEach((side) => Object.keys(side).forEach((k) => used.add(k)));
+  }
+  assert.ok(wins[1] >= 28, `つよい が よわい に勝ち越せない（${wins[1]}勝${wins[0]}敗）`);
+  const never = Object.keys(CH4.soma.moves).filter((k) => !used.has(k));
+  assert.deepStrictEqual(never, [], `CPUが使わない技がある：${never}`);
+  assert.ok(used.has("cancel"), "CPUがキャンセルを使わない");
+  // 練習相手「攻撃をくり返す」は33種の技（ゲージ技も）をぜんぶ出す
+  const dm = SF.dummy.createDummy();
+  dm.mode = SF.dummy.MODES.findIndex((m) => m.id === "attack");
+  const ds = SF.game.createGame(1, ["soma", "soma"], { training: true, intro: false });
+  const shown = new Set();
+  for (let i = 0; i < 75 * 33 * 4; i++) {
+    ds.fighters[1].gauge = SF.game.gaugeMax(ds.fighters[1]);
+    SF.game.step(ds, [0, SF.dummy.input(dm, ds, 1)]);
+    if (ds.fighters[1].move) shown.add(ds.fighters[1].move);
+    if (ds.fighters[1].echo) shown.add("super3"); // 影重ねは、技の動きがなくすぐ動ける
+  }
+  assert.strictEqual(shown.size, 33, `練習相手が出さない技がある（${[...shown]}）`);
+  roster.active = legacyRoster;
+  console.log(`OK ソウマ: 必殺技4方向×弱中強、弱弱中→運（4ヒット・${main.damage}）・→転（${turn.damage}）・下段（${low.damage}）・すね払い→運（${poke.damage}）、運ぶ・入れ替わる、飛び道具の速さ、対空3種の役割、空中ガード、空中くらいの立ち・ダウン、空中の弱${lights}発、空中の必殺技9種、突進の有利・反撃、対空の無敵、極から空中コンボ（8ヒット・${air.damage}）、カウンター（有利・よろけ・浮かせ）、CPU（つよい対よわい ${wins[1]}勝${wins[0]}敗）`);
+}
+
+// ソウマのゲージ（ver 0.13）：3本のゲージ、1ゲージ技・3ゲージ技、キャンセル、バースト、ゲージガード
+{
+  const { BUTTON: B } = SF.input;
+  const { LIGHT: U, MEDIUM: I, HEAVY: O, SPECIAL: P, RIGHT: R, LEFT: L, DOWN: D, JUMP: J } = B;
+  const BAR = SF.game.GAUGE_FULL;
+  const { gauge4, cancel, gaugeGuard } = SF.characters.BATTLE;
+  const moves = SF.characters.CHARACTERS.soma.moves;
+  const make = (gap = 60, bars = [3, 3], x = 400) => {
+    const st = newGame(1, ["soma", "soma"]);
+    const [f, d] = st.fighters;
+    f.x = x * S;
+    d.x = (x + gap) * S;
+    f.gauge = bars[0] * BAR;
+    d.gauge = bars[1] * BAR;
+    return { st, f, d };
+  };
+  const run = (st, n, a = 0, b = 0) => {
+    for (let k = 0; k < n; k++) SF.game.step(st, [a, b]);
+  };
+  const until = (st, cond, a = 0, b = 0, max = 200) => {
+    let n = 0;
+    while (!cond()) {
+      assert.ok(n++ < max, "時間内に起きない: " + cond);
+      SF.game.step(st, [a, b]);
+    }
+    return n;
+  };
+
+  // 溜まる量：3本まで。相手の体力の1割を減らすと 0.15 本
+  {
+    const { st, f, d } = make(60, [0, 0]);
+    run(st, 1, U);
+    until(st, () => f.moveHit);
+    assert.strictEqual(f.gauge, (30 * gauge4.dealt * 100) / 1000);
+    assert.strictEqual(d.gauge, (30 * gauge4.taken * 100) / 1000);
+    assert.strictEqual(SF.game.gaugeMax(f), 3 * BAR);
+    assert.strictEqual(SF.game.gaugeMax({ charId: "rin" }), BAR, "前のキャラは1本のまま");
+  }
+
+  // ゲージ技：同時押し（2フレームまでのずれ、押す順番は自由）。使った分だけ減り、足りなければふつうの必殺技になる
+  for (const [name, a, b, bars] of [["super1", U, I, 1], ["super3", I, O, 3]]) {
+    for (const seq of [[P | a | b], [P, P | a | b], [P | a, P | a, P | a | b], [P | b, P | a | b], [a | b, a | b | P], [a, a | b, a | b | P]]) {
+      const { st, f } = make(300, [bars, 0]);
+      for (const k of seq) SF.game.step(st, [k, 0]);
+      if (name === "super1" ? f.move !== name : !f.echo) run(st, 1, seq.at(-1));
+      assert.ok(name === "super1" ? f.move === name : f.echo && !f.move, `${name} が出ない ${seq}`);
+      assert.strictEqual(f.gauge, 0);
+    }
+    const { st, f } = make(300, [bars - 0.1, 0]);
+    run(st, 1, P | a | b);
+    assert.strictEqual(f.move, name === "super1" ? "shotMedium" : "shotHeavy", "足りなければ必殺技");
+    assert.ok(f.gauge >= (bars - 0.1) * BAR);
+    if (name === "super3") continue;
+    // 当たる：ダメージと、最後に吹き飛んでダウン。少し離れた所からも全部当たる
+    const far = make(185, [bars, 0]);
+    run(far.st, 1, P | a | b);
+    until(far.st, () => far.d.pose === POSE.DOWN, 0, 0, 300);
+    assert.strictEqual(1000 - far.d.health, moves[name].damage, `${name} 離れた所から`);
+    // 打ち終わるまで無敵、そのあとの隙には攻撃が当たる
+    const v = make(400, [bars, 0]);
+    run(v.st, 1, P | a | b);
+    until(v.st, () => {
+      if (v.f.move && !v.st.superFreeze) assert.strictEqual(!SF.game.hurtbox(v.f), v.f.moveFrame < moves[name].startup + moves[name].active, `無敵 ${v.f.moveFrame}F目`);
+      return !v.f.move;
+    });
+    const h = make(90, [bars, 0]);
+    run(h.st, 1, P | a | b);
+    until(h.st, () => h.d.pose === POSE.DOWN, 0, 0, 300);
+    assert.strictEqual(1000 - h.d.health, moves[name].damage, name);
+    assert.strictEqual(h.f.gauge, 0, "ゲージ技では溜まらない");
+    assert.strictEqual(moves[name].hits.reduce((n, x) => n + x.damage, 0), moves[name].damage);
+    // ガードできて、防げば反撃できる
+    const g = make(90, [bars, 0]);
+    run(g.st, 1, P | a | b, R);
+    until(g.st, () => g.d.pose === POSE.BLOCK, 0, R);
+    until(g.st, () => g.d.pose !== POSE.BLOCK, 0, R);
+    assert.ok(1000 - g.d.health <= moves[name].damage / 10, "削りだけ");
+    assert.ok(g.f.move === name && moves[name].startup + moves[name].active + moves[name].recovery - 1 - g.f.moveFrame >= 15, "反撃できる");
+  }
+  // 連続技から：弱 → 弱 → 中 → 1ゲージ技、必殺技（弱の突進）からも。空中コンボの途中の相手にも当たる
+  for (const [end, bars, least] of [[P | U | I, 1, 180]]) {
+    for (const route of [[U, U, I, end], [D | I, end], [P | R | U, end], [I, P | D | O, end]]) {
+      const { st, f, d } = make(62, [bars, 0]);
+      let k = 0;
+      let last = null;
+      let hits = 0;
+      for (let n = 0; n < 420; n++) {
+        const key = f.move + f.chainLights;
+        const press = k < route.length && (k === 0 || (f.moveHit && st.hitstop === 0 && key !== last));
+        if (press) last = k === 0 ? null : key;
+        SF.game.step(st, [press ? route[k++] : 0, 0]);
+        hits = Math.max(hits, d.combo);
+      }
+      assert.strictEqual(k, route.length);
+      assert.strictEqual(hits, route.length - 1 + 3, `つながらない ${route}`);
+      assert.ok(1000 - d.health >= least, `ダメージが小さい ${1000 - d.health}`);
+    }
+  }
+
+  // キャンセル：空振り・当たった技・ガードされた技・ステップ・ジャンプ・着地・投げたあとから。0.5本減り、20フレーム止まってすぐ動ける
+  const cancelNow = (st, f, aim = 0) => {
+    const g = f.gauge;
+    until(st, () => st.hitstop === 0);
+    run(st, 1, I | O);
+    assert.strictEqual(f.gauge, g - cancel.cost * BAR, "0.5本減る");
+    assert.strictEqual(st.cancelFreeze, cancel.freeze);
+    run(st, cancel.freeze, aim);
+    assert.strictEqual(st.cancelFreeze, 0);
+    assert.ok(!f.move && !f.action && f.stun === 0 && f.landingTimer === 0, "すぐ動ける");
+  };
+  for (const [label, start, wait, gap] of [["空振りの強", O, 14, 400], ["必殺技", P | D | O, 25, 400], ["当たった強", O, 14, 70], ["投げ", U | I, 45, 60]]) {
+    const { st, f } = make(gap, [1, 0]);
+    run(st, 1, start);
+    run(st, wait);
+    cancelNow(st, f);
+    run(st, 1, U);
+    assert.strictEqual(f.move, "standLight", label);
+  }
+  {
+    // 止まっている間に押した方向へ滑る。押さなければ動かない
+    const slide = (aim) => {
+      const { st, f } = make(400, [1, 0], 300);
+      run(st, 1, O);
+      run(st, 10);
+      cancelNow(st, f, aim);
+      const x = f.x;
+      run(st, 40);
+      return (f.x - x) / S;
+    };
+    assert.strictEqual(slide(0), 0);
+    assert.ok(slide(R) > 60 && slide(R) < 110, `前へ ${slide(R)}`);
+    assert.strictEqual(Math.round(slide(L)), -Math.round(slide(R)));
+    // 勢いをつけたまま技を出せる
+    const { st, f } = make(400, [1, 0], 300);
+    run(st, 1, O);
+    run(st, 10);
+    cancelNow(st, f, R);
+    const x = f.x;
+    run(st, 1, U);
+    run(st, 10);
+    assert.ok(f.move === "standLight" && f.x - x > 40 * S);
+  }
+  {
+    // 空中：また空中攻撃を出せる。下で急降下、左右で横へ
+    for (const [aim, ok] of [[D, (f) => f.vy >= cancel.airDown * S], [R, (f) => f.vx > 0], [L, (f) => f.vx < 0], [J, (f) => f.vy < -5 * S], [0, (f) => f.vx === 0]]) {
+      const { st, f } = make(400, [1, 0], 300);
+      run(st, 1, J);
+      run(st, 12);
+      run(st, 1, O);
+      run(st, 9);
+      assert.ok(f.airAttackUsed);
+      cancelNow(st, f, aim);
+      assert.ok(!f.onGround && ok(f), `空中の勢い ${aim}`);
+      run(st, 1, U);
+      assert.strictEqual(f.move, "airLight");
+    }
+  }
+  {
+    // 何もしていない・歩いているときも使えて、押した方向へ滑る。少しずれて押しても、1つのキーでも、使うのは0.5本だけ
+    for (const seq of [[I | O], [I, I | O], [O, I | O], [I, I, I | O], [R, R, R | I | O], [B.CANCEL]]) {
+      const { st, f } = make(400);
+      for (const k of seq) SF.game.step(st, [k, 0]);
+      run(st, 1, seq[0] & R);
+      assert.ok(st.cancelFreeze > 0 && !f.move, `出ない ${seq}`);
+      const x = f.x;
+      until(st, () => st.cancelFreeze === 0, R);
+      run(st, 20);
+      assert.ok(!f.move && f.x > x + 40 * S, `滑らない ${seq}`);
+      assert.strictEqual(f.gauge, 2.5 * BAR, `${seq}`);
+    }
+    // 連打しても続けて出ない：I＋O の連打、I と O の交互の連打。両方を連打している間は、中攻撃や強攻撃も出ない
+    for (const pat of [[I | O, 0], [I | O, I | O, 0, 0], [B.CANCEL, 0], [I | O, I, I | O, O], [I | O, 0, 0, 0, 0, 0]]) {
+      const { st, f } = make(400);
+      for (let i = 0; i < 90; i++) {
+        SF.game.step(st, [pat[i % pat.length], 0]);
+        if (i > 0 && !pat.includes(O)) assert.ok(!f.move, `連打で ${f.move} が出た ${pat}`);
+      }
+      assert.strictEqual(f.gauge, 2.5 * BAR, `連打で何回も出た ${pat}`);
+    }
+    {
+      // 弱・中・強を順に連打しても出ない。続けて使うのは、間に攻撃を当てれば（または少し待てば）できる
+      const a = make(60);
+      for (let i = 0; i < 120; i++) SF.game.step(a.st, [i % 4 === 0 ? [U, I, O][(i / 4) % 3] : 0, 0]);
+      assert.ok(a.f.gauge >= 3 * BAR - 1, "弱中強の連打で出た");
+      // 中と強を別々の指で連打して、近いフレームになっても出ない
+      for (const [every, late] of [[6, 1], [7, 2], [8, 2]]) {
+        const { st, f } = make(60);
+        run(st, 1, I);
+        for (let i = 0; i < 150; i++) {
+          SF.game.step(st, [(i % every < 3 && i > 3 ? I : 0) | (i % every >= late && i % every < late + 3 && i > 3 ? O : 0), 0]);
+          assert.ok(st.cancelFreeze === 0, `中と強の連打で出た ${every},${late},${i}`);
+        }
+      }
+      const b = make(60);
+      run(b.st, 1, O);
+      until(b.st, () => b.f.moveHit && b.st.hitstop === 0);
+      run(b.st, 1, I | O);
+      until(b.st, () => !b.f.cancelling && b.st.cancelFreeze === 0);
+      run(b.st, 1, I);
+      until(b.st, () => b.f.moveHit && b.st.hitstop === 0);
+      const g = b.f.gauge;
+      run(b.st, 1, I | O);
+      assert.ok(b.f.gauge < g && b.st.cancelFreeze > 0, "当てたあとにもう一度使えない");
+    }
+    for (const guard of [0, R]) {
+      const { st, d } = make(60, [0, 3]);
+      run(st, 1, O, guard);
+      until(st, () => d.stun > 0, 0, guard);
+      const g = d.gauge;
+      run(st, 1, 0, guard | I | O);
+      run(st, 20, 0, guard);
+      assert.ok(d.gauge >= g && st.cancelFreeze === 0);
+    }
+    const { st, f } = make(400, [0.4, 0]);
+    run(st, 1, O);
+    run(st, 10);
+    run(st, 1, I | O);
+    assert.strictEqual(st.cancelFreeze, 0, "ゲージが足りない");
+    assert.strictEqual(f.move, "standHeavy");
+  }
+  {
+    // 当てた強（キャンセル不可の技）も、ゲージのキャンセルなら続けて攻撃がつながる。そのあとはゲージが溜まりにくい
+    const { st, f, d } = make(62, [1, 0]);
+    run(st, 1, O);
+    until(st, () => f.moveHit);
+    cancelNow(st, f, R);
+    assert.ok(f.cancelCombo);
+    const g = f.gauge;
+    const before = d.health;
+    run(st, 1, I);
+    until(st, () => f.moveHit);
+    assert.strictEqual(d.combo, 2);
+    // キャンセル1回につき10%、2発目の90%からさらに下がる
+    assert.strictEqual(before - d.health, Math.floor((moves.standMedium.damage * 80) / 100));
+    assert.strictEqual(d.scaleDown, SF.characters.BATTLE.cancelScale);
+    assert.strictEqual(f.gauge - g, Math.floor(((before - d.health) * gauge4.dealt * 100 * gauge4.cancelledRate) / 100 / 1000));
+    until(st, () => d.combo === 0);
+    assert.ok(!f.cancelCombo);
+    assert.strictEqual(d.scaleDown, 0, "連続技が終わったら補正も戻る");
+  }
+  {
+    // キャンセルのつもりの中＋強に必殺技が少し遅れて3ゲージ技になったときは、キャンセルの補正は付かない
+    const { st, f, d } = make(62, [3, 0]);
+    run(st, 1, I);
+    until(st, () => f.moveHit && st.hitstop === 0);
+    run(st, 1, I | O);
+    until(st, () => st.cancelFreeze > 0);
+    assert.strictEqual(d.scaleDown, SF.characters.BATTLE.cancelScale);
+    run(st, 1, P | I | O);
+    assert.ok(f.echo && d.combo === 1);
+    assert.strictEqual(d.scaleDown, 0);
+  }
+
+  // バースト：のけぞり中・空中やられ・ダウン中に出せて、相手は吹き飛び、ダメージはない。2本減る
+  for (const [label, start, ready] of [["のけぞり", U, (d) => d.pose === POSE.HIT], ["空中", P | D | O, (d) => d.pose === POSE.LAUNCH && d.y < 420 * S], ["ダウン", D | O, (d) => d.pose === POSE.DOWN]]) {
+    for (const seq of [[U | I | O], [U, U | I, U | I | O], [U | I, U | I, U | I | O], [O, U | I | O]]) {
+      const { st, f, d } = make(60, [0, 2]);
+      run(st, 1, start);
+      until(st, () => ready(d) && (label === "のけぞり" || st.hitstop === 0));
+      d.gauge = 2 * BAR;
+      const hp = f.health;
+      for (const k of seq) SF.game.step(st, [0, k]);
+      until(st, () => d.move === "burst", 0, 0, 30);
+      assert.strictEqual(d.gauge, 0, label);
+      assert.strictEqual(SF.game.hurtbox(d), null, "無敵");
+      until(st, () => !d.move);
+      assert.strictEqual(f.health, hp, "ダメージなし");
+      until(st, () => f.onGround && d.onGround && !f.landingTimer && f.pose !== POSE.AIR_HIT);
+      assert.ok(Math.abs(f.x - d.x) / S > 200, `${label}：離れない ${Math.abs(f.x - d.x) / S}`);
+    }
+  }
+  {
+    // ガードできる（立ち・しゃがみ）。防いだ側が先に動けて、反撃が当たる
+    for (const hold of [L, L | D]) {
+      const { st, f, d } = make(60, [0, 2]);
+      run(st, 1, U);
+      // 弱を当てたところで手を止めて待てば、すぐ出されたバーストにもガードが間に合う
+      until(st, () => f.moveHit);
+      run(st, 1, 0, U | I | O);
+      until(st, () => f.pose === POSE.BLOCK, hold);
+      until(st, () => f.pose !== POSE.BLOCK, hold);
+      assert.strictEqual(f.health, 1000);
+      const left = moves.burst.startup + moves.burst.active + moves.burst.recovery - 1 - d.moveFrame;
+      assert.ok(d.move === "burst" && left >= 12, `防いでも有利にならない ${left}`);
+      const hp = d.health;
+      run(st, 1, I);
+      run(st, 14);
+      assert.ok(d.health < hp, "反撃が当たらない");
+    }
+    // ゲージ技を受けている間は出せない（ゲージも減らない）。ゲージ技が終われば、ダウン中に出せる
+    for (const [press, bars] of [[P | U | I, 1]]) {
+      const { st, f, d } = make(70, [bars, 2]);
+      run(st, 1, press);
+      until(st, () => d.combo > 0);
+      let k = 0;
+      until(st, () => !f.move, 0, 0, 300);
+      const again = make(70, [bars, 2]);
+      run(again.st, 1, press);
+      until(again.st, () => again.d.combo > 0);
+      while (again.f.move) {
+        SF.game.step(again.st, [0, k++ % 2 ? U | I | O : 0]);
+        assert.ok(again.d.move !== "burst" && again.d.gauge >= 2 * BAR, "ゲージ技の途中でバーストが出た");
+      }
+      assert.strictEqual(1000 - again.d.health, 1000 - d.health, "ゲージ技が最後まで当たらない");
+      until(again.st, () => again.d.pose === POSE.DOWN);
+      run(again.st, 2);
+      run(again.st, 2, 0, U | I | O);
+      assert.strictEqual(again.d.move, "burst");
+    }
+    // バーストのあとに出したゲージ技は、吹き飛ばされずに続く
+    const { st, f, d } = make(100, [1, 2]);
+    run(st, 1, D | O);
+    until(st, () => d.pose === POSE.DOWN);
+    f.move = null;
+    f.pose = POSE.STAND;
+    until(st, () => st.hitstop === 0);
+    run(st, 1, 0, U | I | O);
+    run(st, 1, P | U | I);
+    until(st, () => d.moveFrame > moves.burst.startup + 2);
+    assert.strictEqual(f.move, "super1", "ゲージ技が吹き飛ばされた");
+  }
+  {
+    // 防がれても、防いだ相手は押されない（地上も空中も）
+    for (const air of [false, true]) {
+      const { st, f, d } = make(70, [0, 2]);
+      run(st, 1, U);
+      until(st, () => f.moveHit);
+      run(st, 1, 0, B.BURST);
+      until(st, () => !f.move, 0, 0);
+      if (air) {
+        run(st, 1, 0);
+        f.onGround = false;
+        f.y -= 90 * S;
+        f.vx = 0;
+      }
+      until(st, () => f.pose === POSE.BLOCK || f.stun > 0, L);
+      const x = f.x;
+      until(st, () => !d.move, 0);
+      assert.ok(f.health === 1000 && Math.abs(f.x - x) <= 2 * S, `押された ${(f.x - x) / S}`);
+    }
+    // 立っているとき・ガード中・ゲージが足りないときは出ない
+    const a = make(400);
+    run(a.st, 1, U | I | O);
+    run(a.st, 3);
+    assert.ok(a.f.move !== "burst" && a.f.gauge === 3 * BAR);
+    const b = make(60, [0, 1.5]);
+    run(b.st, 1, O);
+    until(b.st, () => b.d.pose === POSE.HIT);
+    run(b.st, 1, 0, U | I | O);
+    run(b.st, 25);
+    assert.ok(b.d.gauge >= 1.5 * BAR && b.d.move !== "burst");
+  }
+
+  // ゲージガード：押している間だけ減り、ふつうのガードより大きく離れ、削られない。0になったらふつうのガードに戻る
+  {
+    const blockWith = (hold, attack, bars, gap = 75) => {
+      const { st, f, d } = make(gap, [0, bars]);
+      run(st, 1, attack, hold);
+      until(st, () => d.pose === POSE.BLOCK, 0, hold);
+      const from = d.x - f.x;
+      until(st, () => !f.move, 0, hold);
+      return { dist: (d.x - f.x - from) / S, chip: 1000 - d.health, gauge: d.gauge };
+    };
+    for (const attack of [O, I, P | R | U]) {
+      const n = blockWith(R, attack, 3);
+      const g = blockWith(R | P, attack, 3);
+      assert.ok(g.dist > n.dist + 40, `離れる距離 ${n.dist} → ${g.dist}`);
+      assert.strictEqual(g.chip, 0, "削られない");
+      assert.ok(g.gauge < 3 * BAR, "減る");
+      const e = blockWith(R | P, attack, 0);
+      assert.ok(Math.abs(e.dist - n.dist) < 10, "ゲージがなければふつうのガード");
+    }
+    const { st, d } = make(400, [0, 1]);
+    run(st, 60, 0, R | P);
+    assert.strictEqual(d.gauge, BAR - 60 * gaugeGuard.drain, "1秒で約0.25本");
+    run(st, 60, 0, P);
+    assert.strictEqual(d.gauge, BAR - 60 * gaugeGuard.drain, "ガードしていなければ減らない");
+    run(st, 60, 0, R);
+    assert.strictEqual(d.gauge, BAR - 60 * gaugeGuard.drain);
+  }
+  // ラウンドをまたいでも、途中の停止が残らない・同じ入力なら同じ試合になる
+  {
+    const play = () => {
+      const { st } = make(100);
+      const rng = SF.rng.createRng(5);
+      const keys = [0, U, I, O, P, L, R, D, J];
+      for (let n = 0; n < 6000; n++) {
+        const pick = () => keys[SF.rng.nextInt(rng, 9)] | keys[SF.rng.nextInt(rng, 9)] | keys[SF.rng.nextInt(rng, 9)];
+        SF.game.step(st, [pick(), pick()]);
+        for (const f of st.fighters) {
+          assert.ok(Number.isInteger(f.x) && Number.isInteger(f.y) && Number.isInteger(f.gauge), "整数でない");
+          assert.ok(f.gauge >= 0 && f.gauge <= 3 * BAR);
+        }
+      }
+      return SF.game.hashState(st);
+    };
+    assert.strictEqual(play(), play());
+  }
+  // 投げ：後ろを押しながらなら後ろへ投げる。画面端を背にしていても、相手と位置が入れ替わる
+  for (const [x, gap, dir] of [[500, 55, 1], [830, 60, 1], [30, 55, 1], [500, -55, -1], [130, -60, -1], [930, -55, -1]]) {
+    for (const back of [false, true]) {
+      for (const btn of [U | I, B.THROW]) {
+        const { st, f, d } = make(300);
+        f.x = x * S;
+        d.x = (x + gap) * S;
+        run(st, 2);
+        const away = dir > 0 ? L : R;
+        run(st, 1, btn | (back ? away : 0));
+        until(st, () => d.pose === POSE.LAUNCH);
+        const want = back ? -dir : dir;
+        until(st, () => d.pose === POSE.DOWN);
+        assert.strictEqual(1000 - d.health, moves.throw.damage);
+        assert.strictEqual(Math.sign(d.x - f.x), want, `投げの向き x=${x} dir=${dir} back=${back}`);
+        until(st, () => f.stun === 0 && !f.move);
+        run(st, 1);
+        assert.strictEqual(f.facing, want);
+      }
+      // 投げのあとをキャンセルすれば追撃できる。掴んでいる間に押しておいても、投げきった瞬間に出る。方向を押さなくても届く
+      for (const early of [false, true]) {
+        for (const aim of [false, true]) {
+          const { st, f, d } = make(300);
+          f.x = x * S;
+          d.x = (x + gap) * S;
+          run(st, 2);
+          run(st, 1, U | I | (back ? (dir > 0 ? L : R) : 0));
+          until(st, () => (early ? f.grab && f.grab.timer >= 3 : d.pose === POSE.LAUNCH && st.hitstop === 0));
+          if (!early) run(st, 8);
+          run(st, 1, I | O);
+          until(st, () => st.cancelFreeze > 0);
+          assert.strictEqual(f.gauge, 2.5 * BAR);
+          until(st, () => st.cancelFreeze === 0, aim ? (f.facing === 1 ? R : L) : 0);
+          run(st, 1, I);
+          const health = d.health;
+          until(st, () => d.combo >= 2, 0, 0, 25);
+          // 投げのあとは20%、キャンセルで10%、2発目の90%からさらに下がる
+          assert.strictEqual(health - d.health, Math.floor((moves[f.move].damage * 60) / 100));
+        }
+      }
+    }
+  }
+  // 掴まれている間もバーストできる（後ろへ回されている途中でも）。投げは決まらず、投げようとした側はガードが間に合う
+  for (const back of [0, L]) {
+    for (let t = 1; t <= (back ? 19 : 7); t++) {
+      for (const hold of [0, L]) {
+        const { st, f, d } = make(55, [0, 2]);
+        run(st, 1, U | I | back);
+        until(st, () => f.grab && f.grab.timer === t, back);
+        run(st, 1, back, t % 2 ? U | I | O : B.BURST);
+        assert.ok(d.move === "burst" && d.gauge === 0 && !f.grab, `掴まれて${t}F目にバーストが出ない`);
+        until(st, () => d.moveHit, d.x >= f.x ? hold : hold ? R : 0);
+        assert.strictEqual(f.pose, hold ? POSE.BLOCK : POSE.AIR_HIT);
+        until(st, () => !d.move && d.onGround && d.pose !== POSE.LANDING, 0);
+        assert.strictEqual(d.health, 1000);
+      }
+    }
+  }
+  // 3ゲージ技（影重ね）：暗転のあとすぐ動ける。影が少し遅れて同じ動きをし、同じ技がもう1回当たる
+  {
+    const echo = SF.characters.BATTLE.echo;
+    const cast = (gap, gauges = [3, 0]) => {
+      const r = make(gap, gauges);
+      run(r.st, 1, P | I | O);
+      assert.ok(r.f.echo && r.f.gauge === 0 && r.st.superFreeze > 0);
+      until(r.st, () => r.st.superFreeze === 0);
+      return r;
+    };
+    {
+      const { st, f } = cast(400);
+      run(st, 1, U);
+      assert.strictEqual(f.move, "standLight", "暗転のあとすぐ動けない");
+      const xs = [];
+      for (let i = 0; i < 60; i++) {
+        xs.push(`${f.x},${f.y},${f.move},${f.moveFrame}`);
+        SF.game.step(st, [i < 25 ? R : i === 25 ? J | R : i === 40 ? O : 0, 0]);
+        const now = f.echo.now;
+        if (i > echo.delay) assert.ok(xs.includes(`${now.x},${now.y},${now.move},${now.moveFrame}`), "影が同じ動きをしない");
+      }
+      let left = 60;
+      until(st, () => (left++, !f.echo), 0, 0, 400);
+      assert.ok(Math.abs(left - echo.frames) <= 3, `影の時間 ${left}`);
+    }
+    // 影の攻撃：同じ技が2回目として当たり、ダメージは半分。ダウンする技は、倒れる前に影が追撃する
+    for (const press of [U, I, O, D | U, D | I, D | O, P | U, P | R | U, P | R | O, P | D | U, P | D | I, P | D | O, P | L | U, P | L | O]) {
+      const { st, d } = cast(60);
+      run(st, echo.delay + 2);
+      run(st, 1, press);
+      let hits = 0;
+      for (let i = 0; i < 130; i++) {
+        run(st, 1);
+        hits = Math.max(hits, d.combo);
+      }
+      assert.strictEqual(hits, 2, `影が当たらない ${press}`);
+      if (press === U) assert.strictEqual(1000 - d.health, 30 + Math.floor((30 * echo.damageRate) / 100 * 0.9));
+    }
+    // 本人がやられたら、影の攻撃も止まる
+    {
+      const { st, f, d } = cast(60);
+      run(st, echo.delay + 2);
+      run(st, 1, 0, U);
+      run(st, 1, O);
+      until(st, () => f.pose === POSE.HIT);
+      const hp = d.health;
+      run(st, 30);
+      assert.strictEqual(d.health, hp);
+    }
+    // 影がいる間、相手はバーストを出せない。消えれば出せる
+    {
+      const { st, f, d } = cast(60, [3, 3]);
+      run(st, 1, D | O);
+      until(st, () => d.pose === POSE.LAUNCH);
+      for (let i = 0; i < 30; i++) {
+        SF.game.step(st, [0, i % 2 ? U | I | O : 0]);
+        assert.ok(d.move !== "burst" && d.gauge === 3 * BAR, "影がいるのにバーストが出た");
+      }
+      until(st, () => !f.echo, 0, 0, 500);
+      d.x = f.x + 60 * S;
+      run(st, 1, D | O);
+      until(st, () => d.pose === POSE.LAUNCH);
+      run(st, 1, 0, U | I | O);
+      until(st, () => d.move === "burst", 0, 0, 30);
+    }
+    // 中段と下段がほとんど同時に来ると、毎フレーム正しく防ごうとしてもガードできない。影がいなければ防げる
+    const perfect = (withEcho, script) => {
+      const { st, f, d } = withEcho ? cast(130) : make(130, [0, 0]);
+      run(st, 16);
+      for (let i = 0; i < 110; i++) {
+        const k = script(i, f);
+        const away = d.x >= f.x ? R : L;
+        const g = [away, away | D].find((x) => {
+          const c = structuredClone(st);
+          SF.game.step(c, [k, x]);
+          return c.fighters[1].combo === 0;
+        });
+        if (g === undefined) return false;
+        SF.game.step(st, [k, g]);
+      }
+      return true;
+    };
+    const jumpIn = (i, f) => (i === 0 ? J | R : i === 22 ? O : f.onGround && i > 5 && !f.move ? (i % 2 ? D | U : D) : 0);
+    assert.ok(perfect(false, jumpIn), "影がいないのに防げない");
+    assert.ok(!perfect(true, jumpIn), "影の中段と本人の下段を防がれた");
+  }
+  // 1つのキーに割り当てた操作：同時押しと同じものが出る
+  {
+    const once = (btn, gauge = [3, 3], air = false) => {
+      const r = make(60, gauge);
+      if (air) {
+        run(r.st, 1, J);
+        run(r.st, 12);
+      }
+      run(r.st, 1, btn);
+      if (!r.f.move) run(r.st, 1, btn);
+      return r;
+    };
+    for (const [btn, move] of [[B.SUPER1, "super1"], [B.SPECIAL_LIGHT, "shotLight"], [B.SPECIAL_MEDIUM, "shotMedium"], [B.SPECIAL_HEAVY, "shotHeavy"], [B.SPECIAL_MEDIUM | R, "rushMedium"], [B.SPECIAL_HEAVY | D, "riseHeavy"]]) {
+      assert.strictEqual(once(btn).f.move, move);
+    }
+    assert.ok(once(B.SUPER3).f.echo);
+    assert.strictEqual(once(B.SPECIAL_HEAVY, [3, 3], true).f.move, "airShotHeavy");
+    const t = once(B.THROW);
+    until(t.st, () => t.d.pose === POSE.THROWN);
+    run(t.st, 1, 0, B.THROW);
+    until(t.st, () => t.d.pose === POSE.TECH, 0, 0, 10);
+    // ゲージが足りない・やられていないときは、何も出ない（ほかの攻撃に化けない）
+    for (const btn of [B.SUPER1, B.SUPER3, B.CANCEL, B.BURST]) {
+      const { f } = once(btn, [0.3, 0]);
+      assert.ok(!f.move && f.gauge === 0.3 * BAR, `${f.move}`);
+    }
+    assert.ok(!once(B.BURST).f.move);
+    const g = make(60, [0, 3]);
+    run(g.st, 1, O, B.GAUGE_GUARD);
+    until(g.st, () => g.d.pose === POSE.BLOCK, 0, B.GAUGE_GUARD);
+    assert.ok(SF.game.gaugeGuarding(g.d) && g.d.gauge < 3 * BAR);
+  }
+  // ダウンする技：すぐには倒れず、少しの間だけ当たる。ふつうの技はその間に間に合わない。キャンセルすれば当たる
+  {
+    const follow = [U, I, O, D | U, D | I, D | O, P | U, P | R | U, P | R | I, P | R | O, P | D | U, P | D | I, P | D | O, P | L | I];
+    for (const [name, press] of [["crouchHeavy", D | O], ["rushMedium", P | R | I], ["rushHeavy", P | R | O], ["riseMedium", P | D | I], ["throw", U | I]]) {
+      const play = (next, cancel) => {
+        const { st, f, d } = make(60, [cancel ? 3 : 0, 0]);
+        run(st, 1, press);
+        assert.strictEqual(f.move, name);
+        until(st, () => d.pose === POSE.LAUNCH && st.hitstop === 0, 0, 0, 120);
+        assert.ok(SF.game.hurtbox(d), `${name}：当たり判定が残らない`);
+        const n = d.combo;
+        let extra = false;
+        let state = 0;
+        for (let i = 0; i < 150 && d.pose !== POSE.DOWN && d.combo > 0; i++) {
+          let k = 0;
+          if (cancel && state === 0 && !f.grab) (k = I | O), (state = 1);
+          else if (state === 1 && (st.cancelFreeze > 0 || f.cancelling)) k = R;
+          else if (!f.move && f.stun === 0 && i % 2) k = next;
+          SF.game.step(st, [k, 0]);
+          extra = extra || d.combo > n;
+        }
+        return extra;
+      };
+      for (const k of follow) assert.ok(!play(k, false), `${name} のあと、ふつうに ${k} が当たる`);
+      assert.ok(follow.some((k) => play(k, true)), `${name} をキャンセルしても当たらない`);
+    }
+    // 弱の球を撃ってすぐキャンセルで前へ滑り、下段でダウンさせると、後ろから来た球が当たる
+    const { st, d } = make(210, [1, 0]);
+    let shot = false;
+    for (let i = 0; i < 130 && !shot; i++) {
+      const [pose, n] = [d.pose, d.combo];
+      SF.game.step(st, [i === 0 ? P | U : i === 16 ? I | O : i === 51 ? D | O : i > 16 && i < 51 ? R : 0, 0]);
+      shot = pose === POSE.LAUNCH && d.combo > n && n > 0;
+    }
+    assert.ok(shot, "飛び道具でつながらない");
+  }
+  // 練習相手：ゲージガードは防いで離れ、バーストは攻撃を受けたときとダウンしたときに、出したり出さなかったりする
+  {
+    const act = (id, keys) => {
+      const { st, f, d } = make(60, [0, 3]);
+      const dm = SF.dummy.createDummy();
+      dm.mode = SF.dummy.MODES.findIndex((x) => x.id === id);
+      let burst = false;
+      let guarded = false;
+      let k = 0;
+      let last = null;
+      for (let n = 0; n < 150; n++) {
+        const key = f.move + f.chainLights;
+        const press = k < keys.length && (k === 0 || (f.moveHit && st.hitstop === 0 && key !== last));
+        if (press && k) last = key;
+        SF.game.step(st, [press ? keys[k++] : 0, SF.dummy.input(dm, st, 1)]);
+        burst = burst || d.move === "burst";
+        guarded = guarded || (d.pose === POSE.BLOCK && SF.game.gaugeGuarding(d));
+      }
+      return { burst, guarded };
+    };
+    const st = SF.game.createGame(1, ["soma", "soma"], { intro: false, training: true });
+    const [f, d] = st.fighters;
+    const dm = SF.dummy.createDummy();
+    dm.mode = SF.dummy.MODES.findIndex((x) => x.id === "burst");
+    const seen = { HIT: 0, DOWN: 0, none: 0 };
+    let from = null;
+    for (let n = 0, hit = 0; n < 60; n++, hit++) {
+      f.x = 300 * S;
+      d.x = 360 * S;
+      f.gauge = 0;
+      d.gauge = 3 * BAR;
+      d.health = f.health = 1000;
+      run(st, 1, hit % 2 ? D | O : U);
+      let burst = false;
+      for (let i = 0; i < 200; i++) {
+        const pose = d.pose;
+        SF.game.step(st, [0, SF.dummy.input(dm, st, 1)]);
+        if (d.move === "burst" && !burst) {
+          burst = true;
+          from = pose === POSE.DOWN ? "DOWN" : "HIT";
+          seen[from] += 1;
+        }
+      }
+      if (!burst) seen.none += 1;
+    }
+    assert.ok(seen.HIT >= 3 && seen.DOWN >= 3 && seen.none >= 3, `練習相手のバースト ${JSON.stringify(seen)}`);
+    assert.ok(act("gaugeGuard", [O]).guarded);
+  }
+  console.log("OK: ソウマのゲージ（溜まり方・1ゲージ技・3ゲージ技・キャンセル・バースト・ゲージガード）");
+}
+
+// コンボ探し（src/core/combo.js）：見つけた手順が本当につながるか、同じ結果になるか
+{
+  require("../src/core/combo.js");
+  const K = SF.combo;
+  const setup = { chars: ["soma", "soma"], starter: "light", place: "mid", gauge: 0 };
+  const { list, ongoing } = K.search(setup, { limit: 30, spend: false });
+  assert.strictEqual(ongoing, 0);
+  const top = K.verify(setup, list[0]);
+  assert.ok(top && top.spent === 0 && top.hits >= 4 && top.damage > 200, "弱からのゲージなしの連続技");
+  assert.strictEqual(K.search(setup, { limit: 30, spend: false }).list[0].damage, list[0].damage); // 何度探しても同じ
+  // 要らない入力は取りのぞかれる
+  const poke = K.verify(setup, { steps: [{ t: 2, act: "nLight" }, { t: 6, act: "nMedium" }], damage: 84, hits: 2 });
+  assert.ok(poke, "弱 → 中");
+  assert.strictEqual(K.trim(setup, { ...poke, steps: [...poke.steps, { t: 200, act: "nLight" }] }).steps.length, 2);
+  assert.ok(K.windows(setup, poke)[1] >= 5);
+  // 間が空いて、相手がガードできるものは、連続技と認めない
+  const late = [{ t: 2, act: "nMedium" }, { t: 45, act: "nMedium" }];
+  const r = K.replay(setup, late, { defence: "guard" });
+  assert.strictEqual(r.hits, 1);
+  assert.strictEqual(K.verify(setup, { steps: late, damage: 114, hits: 2 }), null);
+  console.log("OK: コンボ探し（見つけた手順の確認・要らない入力・ガードできるつなぎ）");
+}
+
+// セットプレイ探し（src/core/setplay.js）と、CPU が使うデータ・使い方（cpu-play.js）
+{
+  const K = SF.combo;
+  const P = SF.setplay;
+  // 混ぜる割合の計算：じゃんけんなら3つを同じ割合に、片方が損な勝負ならよい方だけに
+  const janken = P.solve([[0, -1, 1], [1, 0, -1], [-1, 1, 0]]);
+  assert.ok(janken.p.every((v) => Math.abs(v - 1 / 3) < 0.03) && Math.abs(janken.value) < 0.05, `じゃんけん ${janken.p}`);
+  assert.ok(P.solve([[2, 3], [0, 1]]).p[0] > 0.97);
+  // 起き上がりに重ねた中は、ガードされれば当たらず、暴れには勝ち、無敵技には負ける
+  const sit = P.wakeup({ chars: ["soma", "soma"], where: "mid", gap: 72 });
+  const meaty = { steps: [{ at: 1 - SF.characters.CHARACTERS.soma.moves.standMedium.startup, act: "nMedium" }] };
+  const by = (id) => P.duel(sit, meaty, P.DEFENCES[id], false, 0).by;
+  assert.deepStrictEqual([by("guard"), by("guardLow"), by("mash"), by("reversal")], [-1, -1, 0, 1]);
+
+  // 連続技のデータ：今の技の数字でも、そのとおりにつながる（合わないときは tools/find-combos.js --data で作り直す）
+  let routes = 0;
+  for (const [starter, places] of Object.entries(SF.comboData.soma)) for (const [place, bars] of Object.entries(places)) for (const [b, kinds] of Object.entries(bars)) for (const r of Object.values(kinds)) {
+    const setup = { chars: ["soma", "soma"], starter, place, gauge: b === "echo" ? 0 : b * SF.game.GAUGE_FULL, echo: b === "echo" };
+    let hit = -1;
+    K.replay(setup, K.STARTERS[starter].steps, { watch: (st, t) => { if (hit < 0 && st.fighters[1].combo > 0) hit = t + 1; } });
+    const res = K.replay(setup, [...K.STARTERS[starter].steps, ...r.steps.map(([t, act]) => ({ t: hit + t, act }))]);
+    assert.ok(res.hits >= r.hits && res.damage === r.damage, `連続技のデータが古い ${starter}/${place}/${b} ${res.hits}/${r.hits} ${res.damage}/${r.damage}`);
+    routes += 1;
+  }
+  // セットプレイのデータ：すべての場面に攻め方があり、知っている入力だけ
+  let plans = 0;
+  for (const group of Object.values(SF.setplayData.soma)) for (const bars of Object.values(group)) for (const sits of Object.values(bars)) for (const d of Object.values(sits)) {
+    assert.ok(d.plans.length > 0);
+    for (const p of d.plans) {
+      assert.ok(p.w > 0 && p.steps.every(([at, act], i) => K.ACTS[act] && (i === 0 || at > p.steps[i - 1][0])), JSON.stringify(p));
+      plans += 1;
+    }
+  }
+
+  // CPU：強いほど長い連続技とセットプレイを使い、強さの順に勝つ
+  const count = (level) => {
+    let long = 0;
+    let set = 0;
+    let frames = 0;
+    for (let s = 1; s <= 4; s++) {
+      const st = SF.game.createGame(s, ["soma", "soma"]);
+      const c = [0, 1].map((i) => SF.cpu.createCpu(level, s * 2 + i));
+      let before = [0, 0];
+      let plan = [null, null];
+      for (let i = 0; i < 12000 && st.round.phase !== "matchEnd"; i++) {
+        SF.game.step(st, c.map((x, k) => SF.cpu.input(x, st, k)));
+        for (const k of [0, 1]) {
+          const n = st.fighters[k].combo;
+          if (n >= 5 && before[k] < 5) long += 1;
+          before[k] = n;
+          if (c[k].play.plan && c[k].play.plan !== plan[k]) set += 1;
+          plan[k] = c[k].play.plan;
+        }
+        frames += 1;
+      }
+    }
+    return { long: (long * 3600) / frames, set: (set * 3600) / frames };
+  };
+  const [easy, , hard] = [count(0), 0, count(2)];
+  assert.ok(hard.long > easy.long && hard.set > easy.set * 2 && hard.set > 3, `CPUの連続技・セットプレイ（1分あたり） ${JSON.stringify([easy, hard])}`);
+  const wins = [0, 0];
+  for (let s = 1; s <= 6; s++) {
+    const st = SF.game.createGame(s, ["soma", "soma"]);
+    const c = [1, 2].map((lv, i) => SF.cpu.createCpu(lv, s * 2 + i));
+    for (let i = 0; i < 30000 && st.round.phase !== "matchEnd"; i++) SF.game.step(st, c.map((x, k) => SF.cpu.input(x, st, k)));
+    if (st.round.matchWinner === 0 || st.round.matchWinner === 1) wins[st.round.matchWinner] += 1;
+  }
+  assert.ok(wins[1] >= 5, `つよい 対 ふつう ${wins}`);
+  console.log(`OK: セットプレイ探しと、CPUの連続技（${routes}通り）・セットプレイ（${plans}通り）。5ヒット以上は1分に よわい${easy.long.toFixed(1)}回・つよい${hard.long.toFixed(1)}回、セットプレイは ${easy.set.toFixed(1)}回・${hard.set.toFixed(1)}回`);
+}
+
+// ゴウ（4ボタンで作り直した版）：技の出し分け、コマンド投げ・対空投げ・空中投げ、ガード不能、踏ん張り、大地落とし、金剛、CPU
+{
+  const B = SF.input.BUTTON;
+  const CH = SF.characters.CHARACTERS;
+  const R = B.RIGHT;
+  const at = (gx, sx) => {
+    const st = newGame(1, ["gou4", "soma"]);
+    st.fighters[0].x = gx * S;
+    st.fighters[1].x = sx * S;
+    return st;
+  };
+  // p1・p2 は (フレーム) → 入力。出た技の名前を順に返す
+  const run = (st, frames, p1, p2 = () => 0) => {
+    const seen = [];
+    for (let i = 0; i < frames; i++) {
+      SF.game.step(st, [p1(i), p2(i)]);
+      const m = st.fighters[0].move;
+      if (m && seen[seen.length - 1] !== m) seen.push(m);
+    }
+    return seen;
+  };
+  const once = (map) => (i) => map[i] || 0;
+  assert.strictEqual(CH.gou4.health, 1300);
+
+  // 方向と強さで出る必殺技
+  for (const [dir, type] of [[0, "grab"], [R, "rush"], [B.DOWN, "lift"], [B.LEFT, "stomp"]]) {
+    for (const [b, power] of [[B.LIGHT, "Light"], [B.MEDIUM, "Medium"], [B.HEAVY, "Heavy"]]) {
+      assert.deepStrictEqual(run(at(300, 800), 3, once({ 0: B.SPECIAL | dir | b })), [type + power], `${type + power} が出ない`);
+    }
+  }
+
+  // 岩落とし：ガードしていても掴み、投げ抜けもできない。のけぞっている相手は掴めない
+  {
+    const st = at(300, 380);
+    run(st, 90, once({ 0: B.SPECIAL | B.MEDIUM }), (i) => B.RIGHT | (i === 9 ? B.LIGHT | B.MEDIUM : 0));
+    assert.strictEqual(st.fighters[1].health, 1000 - CH.gou4.moves.grabMedium.damage, "岩落としがガード中の相手を掴めない・投げ抜けされた");
+    const hs = at(300, 370);
+    run(hs, 60, once({ 0: B.LIGHT, 12: B.SPECIAL | B.LIGHT }));
+    assert.ok(1000 - hs.fighters[1].health < 100, "のけぞっている相手を岩落とし・小で掴めてしまう");
+    // ガード硬直が切れた直後（数フレーム）は掴めない。少し間があれば掴める
+    const tick = (stun) => {
+      const t = at(300, 380);
+      Object.assign(t.fighters[1], { pose: SF.game.POSE.BLOCK, stun });
+      run(t, 60, once({ 0: B.SPECIAL | B.MEDIUM }));
+      return 1000 - t.fighters[1].health;
+    };
+    assert.strictEqual(tick(8), 0, "ガード硬直が切れた瞬間に岩落としが決まった（跳んで逃げられない）");
+    assert.strictEqual(tick(1), CH.gou4.moves.grabMedium.damage, "ガード硬直が切れて少したった相手を岩落としで掴めない");
+  }
+
+  // 四股踏み：小は離れた地上の相手にも当たる（跳んでいれば当たらない）。大はガードできない
+  {
+    const far = at(200, 700);
+    run(far, 60, once({ 0: B.SPECIAL | B.LEFT | B.LIGHT }));
+    assert.strictEqual(far.fighters[1].health, 1000 - CH.gou4.moves.stompLight.damage, "四股踏み・小が離れた相手に当たらない");
+    const jump = at(200, 700);
+    run(jump, 60, once({ 0: B.SPECIAL | B.LEFT | B.LIGHT }), (i) => (i === 10 ? B.JUMP : 0));
+    assert.strictEqual(jump.fighters[1].health, 1000, "跳んでいる相手に四股踏み・小が当たった");
+    const guard = at(300, 385);
+    run(guard, 60, once({ 0: B.SPECIAL | B.LEFT | B.HEAVY }), () => B.RIGHT);
+    assert.strictEqual(guard.fighters[1].health, 1000 - CH.gou4.moves.stompHeavy.damage, "四股踏み・大をガードできてしまう");
+    const g2 = at(300, 385);
+    run(g2, 60, once({ 0: B.SPECIAL | B.LEFT | B.MEDIUM }), () => B.RIGHT);
+    assert.ok(g2.fighters[1].health > 1000 - 50, "四股踏み（中）がガードできない");
+    // 四股踏み・大は地面にだけ当たり（跳べば逃げられる）、当たればダウン
+    const hop = at(300, 385);
+    run(hop, 60, once({ 0: B.SPECIAL | B.LEFT | B.HEAVY }), (i) => (i === 24 ? B.JUMP : 0));
+    assert.strictEqual(hop.fighters[1].health, 1000, "跳んだ相手に四股踏み・大が当たった");
+    const down = at(300, 385);
+    let downed = false;
+    run(down, 150, once({ 0: B.SPECIAL | B.LEFT | B.HEAVY }), () => {
+      downed ||= down.fighters[1].pose === SF.game.POSE.DOWN;
+      return 0;
+    });
+    assert.ok(down.fighters[1].health < 1000 && downed, "四股踏み・大でダウンしない");
+  }
+
+  // つかみ上げ：跳んできた相手を掴む。空岩落とし：空中で空中の相手を掴む
+  {
+    const st = at(300, 560);
+    run(st, 90, once({ 18: B.SPECIAL | B.DOWN | B.MEDIUM }), (i) => (i < 3 ? B.JUMP | B.LEFT : 0));
+    assert.strictEqual(st.fighters[1].health, 1000 - CH.gou4.moves.liftMedium.damage, "つかみ上げが跳んできた相手を掴めない");
+    const air = at(300, 520);
+    run(air, 100, (i) => (i < 2 ? B.JUMP | R : i === 12 ? B.SPECIAL | B.MEDIUM : 0), (i) => (i < 2 ? B.JUMP | B.LEFT : 0));
+    assert.strictEqual(air.fighters[1].health, 1000 - CH.gou4.moves.airGrabMedium.damage, "空岩落としが空中の相手を掴めない");
+    assert.strictEqual(air.fighters[0].y, SF.constants.GROUND_Y * S, "空岩落としのあと地面に戻っていない");
+  }
+
+  // 大張り手・ぶちかまし・堅：出だしに1発だけ受け止めて、そのまま当たる
+  {
+    const st = at(300, 450);
+    run(st, 60, once({ 0: B.SPECIAL | R | B.HEAVY }), once({ 12: B.MEDIUM }));
+    const [g, s] = st.fighters;
+    assert.ok(g.health < 1300 && s.health < 1000, `ぶちかまし・堅が受け止めて当たらない（ゴウ${g.health}・相手${s.health}）`);
+  }
+
+  // 連続技：張り手 → 頭突き → ぶちかまし・運
+  {
+    const st = at(300, 370);
+    assert.deepStrictEqual(run(st, 70, once({ 0: B.LIGHT, 13: B.MEDIUM, 28: B.SPECIAL | R | B.MEDIUM })), ["standLight", "standMedium", "rushMedium"]);
+    assert.ok(1000 - st.fighters[1].health >= 180, `張り手 → 頭突き → 運 が連続技にならない（${1000 - st.fighters[1].health}）`);
+  }
+
+  // 大地落とし（1ゲージ）：のけぞっている相手も掴む（連続技の締め）。跳んでいる相手は掴めない
+  {
+    const st = at(300, 400);
+    st.fighters[0].gauge = 30000;
+    run(st, 150, once({ 0: B.LIGHT, 13: B.SUPER1 }));
+    assert.ok(1000 - st.fighters[1].health > 250, `張り手 → 大地落とし がつながらない（${1000 - st.fighters[1].health}）`);
+    assert.strictEqual(st.fighters[0].gauge, 20000, "大地落としで1本使っていない");
+    const jump = at(300, 500);
+    jump.fighters[0].gauge = 30000;
+    run(jump, 150, once({ 6: B.SUPER1 }), (i) => (i < 3 ? B.JUMP : 0));
+    assert.strictEqual(jump.fighters[1].health, 1000, "跳んでいる相手を大地落としで掴んだ");
+  }
+
+  // 金剛（3ゲージ）：投げが抜けられなくなり、掴める距離が伸びる。付いている間、相手はバーストを出せない
+  {
+    const st = at(300, 395);
+    st.fighters[0].gauge = 30000;
+    run(st, 50, once({ 0: B.SUPER3 }));
+    assert.ok(st.fighters[0].kongo > 0 && st.fighters[0].gauge === 0, "金剛が付かない");
+    // ふつうの投げが届かない距離（掴める距離 65＋30）から投げて、相手が投げ抜けを押しても決まる
+    run(st, 40, once({ 0: B.THROW }), (i) => (i === 6 ? B.THROW : 0));
+    assert.strictEqual(st.fighters[1].health, 1000 - CH.gou4.moves.throw.damage, "金剛の間の投げが伸びない・投げ抜けされた");
+    const plain = at(300, 395);
+    run(plain, 40, once({ 0: B.THROW }));
+    assert.strictEqual(plain.fighters[1].health, 1000, "金剛なしでも同じ距離の投げが届いた（テストの前提）");
+    const lock = at(300, 380);
+    lock.fighters[0].gauge = 30000;
+    lock.fighters[1].gauge = 30000;
+    run(lock, 45, once({ 0: B.SUPER3 }));
+    run(lock, 30, once({ 0: B.LIGHT, 4: B.BURST }), (i) => (i >= 6 && i < 10 ? B.BURST : 0));
+    assert.notStrictEqual(lock.fighters[1].move, "burst", "金剛の間に相手がバーストを出せた");
+  }
+
+  // CPU：つよいゴウがソウマとの試合を最後まで戦い、必殺技・投げ・ゲージ技を使う
+  {
+    const sum = SF.autobattle.createSummary();
+    for (const m of SF.autobattle.schedule({ chars: ["gou4", "soma"], levels: [2, 2], matches: 6, seed: 3, swap: true })) SF.autobattle.addMatch(sum, SF.autobattle.runMatch(m.seed, m.chars, m.levels));
+    const used = new Set();
+    for (const t of SF.autobattle.tables(sum)) if (/ゴウ/.test(t.title)) for (const r of t.rows) if (Number(r[2]) > 0) used.add(r[0]);
+    assert.ok(SF.comboData.gou4 && SF.comboData.soma && SF.setplayData.gou4 && SF.setplayData.soma, "CPU用のデータにゴウとソウマの両方がない");
+    for (const name of ["岩落とし", "つかみ上げ・速", "ベアハッグ", "ぶちかまし・堅"]) assert.ok(used.has(name), `CPUのゴウが ${name} を使わない`);
+  }
+  console.log("OK ゴウ: 必殺技4方向×弱中強、岩落とし（ガード中も掴む・のけぞりは掴めない）、四股踏み（地震・ガード不能）、つかみ上げ・空岩落とし、踏ん張り、硬直が切れた直後は岩落としで掴めない、四股踏み・大は跳べば逃げられる、張り手→頭突き→運、大地落とし（連続技の締め）、金剛（投げが伸びる・抜けられない・バーストを封じる）、CPU");
+}
+
+// ゲンマ（4ボタンで作り直した版）：技の出し分け、影渡り（消えて前・裏・真上）、闇柱・極の縛り、呪縛陣、浮遊中の連続攻撃、空渡り・影落とし、冥府球、百鬼門、CPU
+{
+  const B = SF.input.BUTTON;
+  const CH = SF.characters.CHARACTERS;
+  const R = B.RIGHT;
+  const at = (gx, sx) => {
+    const st = newGame(1, ["genma4", "soma"]);
+    st.fighters[0].x = gx * S;
+    st.fighters[1].x = sx * S;
+    return st;
+  };
+  const run = (st, frames, p1, p2 = () => 0, each) => {
+    const seen = [];
+    for (let i = 0; i < frames; i++) {
+      SF.game.step(st, [p1(i), p2(i)]);
+      const m = st.fighters[0].move;
+      if (m && seen[seen.length - 1] !== m) seen.push(m);
+      if (each) each(i, st);
+    }
+    return seen;
+  };
+  const once = (map) => (i) => map[i] || 0;
+  const G = CH.genma4;
+  assert.strictEqual(G.health, 800);
+
+  // 方向と強さで出る必殺技
+  for (const [dir, type] of [[0, "orb"], [R, "walk"], [B.DOWN, "pillar"], [B.LEFT, "trap"]]) {
+    for (const [b, power] of [[B.LIGHT, "Light"], [B.MEDIUM, "Medium"], [B.HEAVY, "Heavy"]]) {
+      assert.deepStrictEqual(run(at(300, 600), 3, once({ 0: B.SPECIAL | dir | b })), [type + power], `${type + power} が出ない`);
+    }
+  }
+
+  // 影渡り：消えている間は攻撃が当たらず、弱は相手の前、中は相手の裏（向きが変わる）、強は真上から落ちる
+  {
+    const front = at(300, 600);
+    let gone = 0;
+    run(front, 70, once({ 0: B.SPECIAL | R | B.LIGHT }), () => 0, (i, s) => (gone += SF.game.hurtbox(s.fighters[0]) ? 0 : 1));
+    assert.ok(gone > 0, "影渡りの途中で消えていない（やられる範囲が残っている）");
+    assert.ok(front.fighters[0].x < front.fighters[1].x && front.fighters[0].x > 400 * S, "影渡り・前で相手の前に現れない");
+    assert.strictEqual(front.fighters[1].health, 1000 - G.moves.walkLight.damage, "影渡り・前が当たらない");
+    const back = at(300, 600);
+    run(back, 70, once({ 0: B.SPECIAL | R | B.MEDIUM }));
+    assert.ok(back.fighters[0].x > back.fighters[1].x, "影渡り・裏で相手の裏に現れない");
+    assert.strictEqual(back.fighters[1].health, 1000 - G.moves.walkMedium.damage, "影渡り・裏が当たらない");
+    const sky = at(300, 600);
+    let high = 0;
+    run(sky, 90, once({ 0: B.SPECIAL | R | B.HEAVY }), () => 0, (i, s) => (high = Math.max(high, (SF.constants.GROUND_Y * S - s.fighters[0].y) / S)));
+    assert.ok(high > 150, `影渡り・天で真上に現れない（${high}）`);
+    assert.strictEqual(sky.fighters[1].health, 1000 - G.moves.walkHeavy.damage, "影渡り・天が当たらない");
+    const guarded = at(300, 600);
+    run(guarded, 90, once({ 0: B.SPECIAL | R | B.HEAVY }), () => B.RIGHT | B.DOWN);
+    assert.strictEqual(guarded.fighters[1].health, 1000 - G.moves.walkHeavy.damage, "影渡り・天（中段）をしゃがみガードできてしまう");
+  }
+
+  // 闇柱・極：当てた相手を縛って持ち上げ、叩きつけてダウン。出だしは無敵
+  {
+    const st = at(300, 370);
+    let held = 0;
+    let top = 0;
+    let downed = false;
+    run(st, 120, once({ 0: B.MEDIUM, 12: B.SPECIAL | B.DOWN | B.HEAVY }), () => 0, (i, s) => {
+      const d = s.fighters[1];
+      if (d.hold) held++;
+      if (d.pose === SF.game.POSE.DOWN) downed = true;
+      top = Math.max(top, (SF.constants.GROUND_Y * S - d.y) / S);
+    });
+    assert.ok(held > 10 && top > 30, `闇柱・極で相手を縛って持ち上げない（${held}F・${top}）`);
+    assert.ok(downed, "闇柱・極のあと相手がダウンしない");
+    assert.ok(1000 - st.fighters[1].health > G.moves.pillarHeavy.damage, "影手から闇柱・極がつながらない");
+    // 出だし無敵：相手の中と同時に出しても負けない
+    const rev = at(300, 370);
+    run(rev, 40, once({ 0: B.SPECIAL | B.DOWN | B.LIGHT }), once({ 0: B.MEDIUM }));
+    assert.strictEqual(rev.fighters[0].health, 800, "闇柱・速の出だしに攻撃が当たった");
+  }
+
+  // 呪縛陣：地面に罠を置き、踏んだ地上の相手を縛る。罠は1つまで、時間で消える。跳んでいる相手には当たらない
+  {
+    const st = at(200, 900);
+    run(st, 40, once({ 0: B.SPECIAL | B.LEFT | B.MEDIUM }));
+    const traps = () => st.projectiles.filter((p) => p.trap);
+    assert.strictEqual(traps().length, 1, "呪縛陣が置かれない");
+    run(st, 30, once({ 0: B.SPECIAL | B.LEFT | B.HEAVY }));
+    assert.strictEqual(traps().length, 1, "呪縛陣が2つ置けてしまう");
+    run(st, 200, () => 0);
+    assert.strictEqual(traps().length, 0, "呪縛陣が時間で消えない");
+    const step = at(300, 520);
+    run(step, 30, once({ 0: B.SPECIAL | B.LEFT | B.MEDIUM }));
+    let bound = 0;
+    run(step, 80, () => 0, () => B.LEFT, (i, s) => (bound = Math.max(bound, s.fighters[1].pose === SF.game.POSE.HIT ? s.fighters[1].stun : 0)));
+    assert.ok(bound >= 30, `踏んだ相手が縛られない（${bound}）`);
+    assert.strictEqual(step.fighters[1].health, 1000 - G.moves.trapMedium.damage, "呪縛陣のダメージが違う");
+    const air = at(300, 450);
+    run(air, 30, once({ 0: B.SPECIAL | B.LEFT | B.MEDIUM }), once({ 5: B.JUMP }));
+    assert.ok(!air.fighters[1].onGround && air.fighters[1].health === 1000 && air.projectiles.some((p) => p.trap), "跳んでいる相手に呪縛陣が当たった");
+    run(air, 40, () => 0);
+    assert.strictEqual(air.fighters[1].health, 1000 - G.moves.trapMedium.damage, "罠の上に着地した相手が縛られない");
+  }
+
+  // 浮遊：浮いている間は空中攻撃を何度でも出せる。ジャンプのときは1回
+  {
+    const fl = at(300, 800);
+    const seen = [];
+    run(fl, 90, (i) => B.JUMP | (i > 20 && i % 9 === 0 ? B.LIGHT : 0), () => 0, (i, s) => {
+      const f = s.fighters[0];
+      if (f.move === "airLight" && f.moveFrame === 1) seen.push(i);
+    });
+    assert.ok(seen.length >= 3, `浮いている間に空中攻撃が何度も出ない（${seen.length}回）`);
+    const jp = at(300, 800);
+    const once2 = [];
+    run(jp, 60, (i) => (i < 2 ? B.JUMP : 0) | (i > 4 && i % 6 === 0 ? B.LIGHT : 0), () => 0, (i, s) => {
+      const f = s.fighters[0];
+      if (f.move === "airLight" && f.moveFrame === 1) once2.push(i);
+    });
+    assert.ok(once2.length <= 2, `浮かないジャンプで空中攻撃が何度も出た（${once2.length}回）`);
+  }
+
+  // 空渡り・影落とし：空中で消えて、前・上・相手の真上・地面へ現れる
+  {
+    const move = (b, d) => {
+      const st = at(300, 700);
+      let start = null;
+      run(st, 40, (i) => (i < 2 ? B.JUMP : 0) | (i === 10 ? B.SPECIAL | d | b : 0), () => 0, (i, s) => {
+        if (i === 10) start = { x: s.fighters[0].x / S, y: s.fighters[0].y / S };
+      });
+      return { st, start, f: st.fighters[0] };
+    };
+    const fw = move(B.LIGHT, R);
+    assert.ok(fw.f.x / S > fw.start.x + 100, "空渡り・前で前へ現れない");
+    const drop = move(B.LIGHT, B.DOWN);
+    assert.ok(drop.f.onGround, "影落としで地面に現れない");
+  }
+
+  // 冥府球（1ゲージ）は出だし無敵で何回も当たる。百鬼門（3ゲージ）はゲンマがダウンしていても門から球が出続ける
+  {
+    const s1 = at(300, 450);
+    s1.fighters[0].gauge = 3 * SF.game.GAUGE_FULL;
+    run(s1, 200, once({ 0: B.SUPER1 }));
+    assert.ok(1000 - s1.fighters[1].health > 150, "冥府球のダメージが少ない");
+    const g = at(300, 600);
+    g.fighters[0].gauge = 3 * SF.game.GAUGE_FULL;
+    let orbs = 0;
+    let downOrbs = 0;
+    const ids = new Set();
+    run(g, 560, once({ 0: B.SUPER3 }), () => 0, (i, s) => {
+      for (const p of s.projectiles) {
+        if (!p.gate || ids.has(p)) continue;
+        ids.add(p);
+        orbs++;
+        if (s.fighters[0].pose === SF.game.POSE.DOWN) downOrbs++;
+      }
+      if (i === 90) Object.assign(s.fighters[0], { pose: SF.game.POSE.DOWN, downTimer: 120, downFrame: 0, move: null });
+    });
+    assert.ok(orbs >= 5, `百鬼門で球が少ない（${orbs}）`);
+    assert.ok(downOrbs >= 1, "ゲンマがダウンしている間に百鬼門の球が出ない");
+    assert.ok(1000 - g.fighters[1].health >= 120, `百鬼門のダメージが少ない（${1000 - g.fighters[1].health}）`);
+    assert.strictEqual(g.fighters[0].gates, null, "百鬼門が終わらない");
+  }
+
+  // CPU：つよいゲンマがソウマとの試合を最後まで戦い、必殺技・投げを使う
+  {
+    const sum = SF.autobattle.createSummary();
+    for (const m of SF.autobattle.schedule({ chars: ["genma4", "soma"], levels: [2, 2], matches: 6, seed: 3, swap: true })) SF.autobattle.addMatch(sum, SF.autobattle.runMatch(m.seed, m.chars, m.levels));
+    const used = new Set();
+    for (const t of SF.autobattle.tables(sum)) if (/ゲンマ/.test(t.title)) for (const r of t.rows) if (Number(r[2]) > 0) used.add(r[0]);
+    assert.ok(SF.comboData.genma4 && SF.setplayData.genma4, "CPU用のデータにゲンマがない");
+    for (const name of ["異空間弾", "闇柱・速", "闇引き"]) assert.ok(used.has(name), `CPUのゲンマが ${name} を使わない（${[...used].join("・")}）`);
+  }
+  console.log("OK ゲンマ: 必殺技4方向×弱中強、影渡り（消える・前・裏・真上の中段）、闇柱・極（縛って叩きつける・無敵）、呪縛陣（1つまで・時間で消える・地上だけ縛る）、浮遊中の連続攻撃、空渡り・影落とし、冥府球、百鬼門（ダウン中も球が出る）、CPU");
+}
+
+// 癖読み（src/core/habits.js・ai.js・ai-data.js）
+{
+  for (const f of ["habits", "ai", "ai-data"]) require(`../src/core/${f}.js`);
+  const H = SF.habits;
+  const READ = SF.cpu.LEVELS.findIndex((lv) => lv.id === "read");
+  // 起き上がりに必ず跳ぶ相手の癖を覚える。その場では使えず、20フレームあとに数えられる
+  const st = SF.game.createGame(1, ["soma", "soma"], { intro: false, training: true });
+  const w = H.createWatch();
+  const [wake, jump] = [H.SCENES.findIndex((x) => x.id === "wake"), H.DEEDS.findIndex((x) => x.id === "jump")];
+  for (let n = 0; n < 40; n++) {
+    Object.assign(st.fighters[1], { pose: SF.game.POSE.DOWN, downTimer: 10, downFrame: 1 });
+    let left = 0;
+    for (let i = 0; i < 90; i++) {
+      const down = st.fighters[1].pose === SF.game.POSE.DOWN;
+      SF.game.step(st, [0, !down && st.fighters[1].onGround && !left ? ((left = 1), SF.input.BUTTON.JUMP) : 0]);
+      H.watch(w, st, 1);
+      if (n === 0 && left === 1 && !st.fighters[1].onGround) {
+        assert.strictEqual(w.table[wake][jump], 0, "今している動きが、先に記録からわかってしまう");
+        left = 2;
+      }
+    }
+  }
+  const row = w.table[wake];
+  assert.ok(row[jump] > 15 && row[jump] === row.reduce((a, b) => a + b, 0) && row[jump] <= 31, `起き上がりの記録 ${row}`);
+  assert.deepStrictEqual([H.strongest(w.table, 1)[0].scene, H.strongest(w.table, 1)[0].deed], ["起き上がり", "跳ぶ"]);
+  assert.ok(H.isTable(JSON.parse(JSON.stringify(w.table))) && !H.isTable([[1]]) && !H.isTable(null), "保存した記録の確認");
+  const rate = SF.aiData.rate["soma:soma"];
+  assert.ok(H.guess(w.table, rate, wake)[jump + 1] > 0.8, "起き上がりに跳ぶ癖の人だとわかる");
+  const out = new Float32Array(H.SIZE);
+  H.features(w, st, 1, rate, out, 0);
+  assert.ok(out.some((v) => v > 0) && out.every((v) => v >= 0 && v <= 1), "AIに見せる数字");
+  // 相手の種類：見た回数が少ないうちは決めず、どこでも跳ぶ人は「跳んでばかり」と読む
+  const all = (n) => H.SCENES.map(() => H.DEEDS.map((_, d) => (d === jump ? n : 0)));
+  assert.deepStrictEqual([H.styleOf(H.createTable(), rate), H.styleOf(all(0.5), rate), H.styleOf(all(5), rate)], ["", "", "jump"]);
+  // どの種類にも、専門のモデルが入っている
+  for (const c of ["soma", "gou4", "genma4"]) for (const x of H.STYLES) assert.ok(SF.ai.modelOf(c, x.id), `${c} の「${x.label}」用のモデルがない`);
+
+  // 強さ「癖読み」：同じ種なら同じ試合で、渡した記録に書き足していき、「つよい」に勝ち越す
+  const run = (seed, side) => {
+    const g = SF.game.createGame(seed, ["soma", "soma"]);
+    const table = H.createTable();
+    const c = [0, 1].map((k) => (k === side ? SF.cpu.createCpu(READ, seed * 2, { table }) : SF.cpu.createCpu(2, seed * 2 + 1)));
+    for (let i = 0; i < 40000 && g.round.phase !== "matchEnd"; i++) SF.game.step(g, c.map((x, k) => SF.cpu.input(x, g, k)));
+    return { win: g.round.matchWinner === side, hash: SF.game.hashState(g), seen: table.flat().reduce((a, b) => a + b, 0) };
+  };
+  const first = run(1, 0);
+  assert.strictEqual(run(1, 0).hash, first.hash);
+  assert.ok(first.seen >= 10, `記録した回数 ${first.seen}`);
+  let wins = 0;
+  for (let s = 1; s <= 10; s++) wins += run(s, s % 2).win ? 1 : 0;
+  assert.ok(wins >= 7, `癖読み 対 つよい ${wins}/10`);
+  // モデルのないキャラは「つよい」と同じ動きで戦う
+  const old = [2, READ].map((lv) => {
+    const g = SF.game.createGame(5, ["kagetsu", "rin"]);
+    const c = [SF.cpu.createCpu(lv, 1), SF.cpu.createCpu(1, 2)];
+    for (let i = 0; i < 1500; i++) SF.game.step(g, c.map((x, k) => SF.cpu.input(x, g, k)));
+    return SF.game.hashState(g);
+  });
+  assert.strictEqual(old[0], old[1]);
+  console.log(`OK: 癖読み（場面${H.SCENES.length}つの癖を数える・AIモデルで戦う・つよいに ${wins}勝${10 - wins}敗）`);
 }
 
 // 2. 速さ：60秒の試合を100回ぶん、画面なしで進める

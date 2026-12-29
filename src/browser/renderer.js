@@ -7,8 +7,8 @@
   const { CHARACTERS, BATTLE } = SF.characters;
 
   // 差し色：カゲツは刃が青、リンは鉢巻が赤。同じキャラ同士のときは右側を別の色にする
-  const ACCENT = { kagetsu: "#4da6ff", rin: "#ff4d4d", genma: "#b25cff", gou: "#ff8c2a", mukuro: "#9ad84a", kage: "#b9b4d6" };
-  const ACCENT_MIRROR = { kagetsu: "#5cff8a", rin: "#ffd24d", genma: "#ff7ad9", gou: "#5fe0d0", mukuro: "#e0d24a", kage: "#f4f4f8" };
+  const ACCENT = { soma: "#2fd6c0", kagetsu: "#4da6ff", rin: "#ff4d4d", genma: "#b25cff", genma4: "#b25cff", gou: "#ff8c2a", gou4: "#ff8c2a", mukuro: "#9ad84a", kage: "#b9b4d6" };
+  const ACCENT_MIRROR = { soma: "#ffb03a", kagetsu: "#5cff8a", rin: "#ffd24d", genma: "#ff7ad9", genma4: "#ff7ad9", gou: "#5fe0d0", gou4: "#5fe0d0", mukuro: "#e0d24a", kage: "#f4f4f8" };
   // カゲ（隠しキャラ）の体の色：差し色はなく、完全なシルエット。黒よりうっすら明るい。同キャラ対戦の2Pは真っ白
   const KAGE_BODY = "#2e2a36";
   const KAGE_BODY_MIRROR = "#f4f4f6";
@@ -37,10 +37,11 @@
     [POSE.ATTACK]: "攻撃",
     [POSE.HIT]: "のけぞり",
     [POSE.BLOCK]: "ガードで受け止めた",
+    [POSE.AIR_HIT]: "空中でやられた（立ったまま着地）",
     [POSE.LAUNCH]: "空中でやられた",
     [POSE.DOWN]: "ダウン",
     [POSE.THROW]: "投げ",
-    [POSE.THROWN]: "投げられている（弱＋強で投げ抜け）",
+    [POSE.THROWN]: "投げられている（弱＋中で投げ抜け）",
     [POSE.TECH]: "投げ抜け",
     [POSE.SHADOW]: "影潜り（無敵）",
   };
@@ -66,7 +67,7 @@
     // 今のキーの割り当て（押しているキーの表示と、キーコンフィグ画面で使う）
     let bindings = KC.defaults();
     const keyOf = (button) => KC.buttonLabel(bindings, button);
-    const poseLabel = (pose) => (pose === POSE.THROWN ? `投げられている（${keyOf(BUTTON.LIGHT)}＋${keyOf(BUTTON.HEAVY)}で投げ抜け）` : POSE_LABEL[pose]);
+    const poseLabel = (pose) => (pose === POSE.THROWN ? `投げられている（${keyOf(BUTTON.LIGHT)}＋${keyOf(BUTTON.MEDIUM)}で投げ抜け）` : POSE_LABEL[pose]);
     canvas.width = C.STAGE_WIDTH;
     canvas.height = C.STAGE_HEIGHT;
 
@@ -133,7 +134,7 @@
 
     // 倒れている姿
     function drawDown(f, accent) {
-      if (f.charId === "genma") {
+      if (f.charId === "genma" || f.charId === "genma4") {
         // ゲンマ：衣を広げて倒れる。角と光る目
         const len = CHARACTERS.genma.height * 0.75;
         ctx.beginPath();
@@ -150,7 +151,7 @@
         ctx.fillStyle = "#000";
         return;
       }
-      if (f.charId === "gou") {
+      if (f.charId === "gou" || f.charId === "gou4") {
         // ゴウ：大きな体をあお向けに投げ出す。差し色の帯
         const len = CHARACTERS.gou.height * 0.72;
         limb(-len * 0.42, -16, len * 0.12, -16, 34);
@@ -200,6 +201,12 @@
       limb(len * 0.15, -14, len * 0.5, -18, 12);
       if (isKagetsu) {
         sword({ x: -len * 0.1, y: -4 }, 0.02, 90, accent);
+      } else if (f.charId === "soma") {
+        // 結った髪が地面に流れ、帯だけ差し色
+        limb(-len * 0.45 - 22, -16, -len * 0.45 - 46, -4, 8);
+        ctx.fillStyle = accent;
+        ctx.fillRect(len * 0.06, -23, 6, 22);
+        ctx.fillStyle = "#000";
       } else {
         ctx.strokeStyle = accent;
         limb(-len * 0.45 - 14, -24, -len * 0.45 - 34, -20, 3);
@@ -220,6 +227,407 @@
       ctx.fill();
       ctx.stroke();
       ctx.restore();
+    }
+
+    // ソウマ（蒼真）：高く結った髪と、二つに割れた長い羽織のすそ。前腕と帯が差し色。掌と蹴りで戦う
+    function drawSoma(f, state, o) {
+      const { p, crouching, guarding, hurt, throwFollow, atk, accent, airborne } = o;
+      // 必殺技は種類（shot・rush・rise・feint）と強さ（1＝弱〜3＝強）に分けて、同じ種類は同じ形を大きさを変えて描く
+      const sp = /^(?:air)?(shot|rush|rise|feint)(Light|Medium|Heavy)$/i.exec(o.move || "");
+      const kind = sp ? sp[1].toLowerCase() : null;
+      const power = sp ? { Light: 1, Medium: 2, Heavy: 3 }[sp[2]] : 0;
+      // 斜め下へ飛び込む技は、体ごと前へ傾ける
+      if (o.move === "airRushHeavy") {
+        const tilt = 0.75 * Math.min(1, f.moveFrame / 10);
+        ctx.translate(0, -o.h * 0.5);
+        ctx.rotate(tilt);
+        ctx.translate(0, o.h * 0.5);
+      }
+      // ゲージ技：何発目を打ってから何フレームたったかで、掌を交互に突き出す。last＝最後の1発（両の掌）
+      const hits = atk && atk.m.hits;
+      let palm = null;
+      if (hits) {
+        const k = f.moveFrame < hits[0].at ? -1 : hits.filter((q) => f.moveFrame >= q.at).length - 1;
+        const next = hits[k + 1];
+        const since = k < 0 ? 0 : f.moveFrame - hits[k].at;
+        const last = k === hits.length - 1;
+        // 最後の1発の前は、両の掌を引いてためる
+        const charge = next && k + 1 === hits.length - 1 ? Math.max(0, 1 - (next.at - f.moveFrame) / 9) : 0;
+        const out = k < 0 ? 0 : last ? (atk.rec ? atk.ext : 1) : Math.max(0, 1 - Math.max(0, since - 4) / 5);
+        palm = { k, since, last, charge, out, big: false };
+      }
+      const bursting = o.move === "burst";
+      const dash = o.move === "airRushLight"; // 空渡り：真横へすり抜ける
+      const move = kind === "feint" ? { 1: "crouchMedium", 2: "mist", 3: "axe" }[power] : o.move;
+      const h = o.h;
+      const frame = state.frame;
+      // 関節のある手足：付け根から先まで、bend だけ前（マイナスは後ろ）に曲がる
+      const jointed = (x1, y1, x2, y2, bend, width) => {
+        const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+        const mx = (x1 + x2) / 2 - ((y2 - y1) / len) * -bend;
+        const my = (y1 + y2) / 2 + ((x2 - x1) / len) * -bend;
+        limb(x1, y1, mx, my, width);
+        limb(mx, my, x2, y2, width * 0.88);
+        return { x: mx, y: my };
+      };
+      const ext = atk ? atk.ext : 0;
+      const wind = atk ? atk.wind : 0;
+      const rec = !!atk && atk.rec;
+      // 出す前は構えから振りかぶり、当たる瞬間に伸びきり、戻りで縮む
+      const reach = (from, back, to) => (ext > 0 || rec ? lerp(from, to, ext) : lerp(from, back, wind));
+      const breath = p === POSE.STAND || p === POSE.CROUCH ? Math.sin(frame * 0.08) * 1.5 : 0;
+
+      const headR = 12;
+      const rise = kind === "rise" && !airborne ? [0, 4, 12, 26][power] * ext : 0;
+      const sink = palm ? 16 * (atk.rec ? atk.ext : 1) : bursting ? 10 * (1 - ext) : kind === "rush" || move === "mist" ? 14 * Math.max(ext, wind * 0.8) : kind === "shot" ? 8 * Math.max(ext, wind) : 0;
+      const headY = -h + headR + breath - rise + sink;
+      const shoulderY = headY + headR + 7;
+      const hipY = (airborne ? -h * 0.47 : crouching ? -h * 0.42 : -h * 0.5) + sink * 0.6 - rise * 0.5;
+      const LEAN = { [POSE.GUARD_STAND]: -5, [POSE.GUARD_CROUCH]: -4, [POSE.BLOCK]: -8, [POSE.WALK_FORWARD]: 4, [POSE.STEP]: 14, [POSE.BACKSTEP]: -10, [POSE.HIT]: -15, [POSE.LAUNCH]: -10, [POSE.THROWN]: -12, [POSE.TECH]: -12, [POSE.THROW]: 12 };
+      let lean = LEAN[p] !== undefined ? LEAN[p] : 3;
+      if (atk) {
+        const to = { standLight: 9, standMedium: -10, standHeavy: -14, crouchLight: -4, crouchMedium: -8, crouchHeavy: -10, airLight: 6, airMedium: -14, airHeavy: 8, shot: 12, rush: 24, rise: power === 2 ? 16 : 2, mist: 20, axe: -6, throw: 12 }[kind === "feint" ? move : kind || move] || 4;
+        lean = dash ? 20 : palm ? lerp(4, 20, palm.out) - palm.charge * 14 : bursting ? 0 : reach(3, -5, to);
+      }
+
+      // 羽織のすそ：二つに割れて後ろへなびく（動きが速いほど大きく）
+      const blow = Math.min(26, Math.abs(f.vx / C.SCALE) * 3.2) + (airborne ? 8 : 0);
+      for (let k = 0; k < 2; k++) {
+        const wave = Math.sin(frame * 0.13 + k * 1.4) * 4;
+        const tipX = -20 - k * 12 - blow;
+        const tipY = hipY + h * 0.3 - k * 9 - blow * 0.7 - (airborne ? 10 : 0) + wave;
+        ctx.beginPath();
+        ctx.moveTo(lean * 0.5 - 13, hipY - 22);
+        ctx.quadraticCurveTo(-22 - blow * 0.4, hipY + 6, tipX, tipY);
+        ctx.lineTo(tipX + 13, tipY + 5);
+        ctx.quadraticCurveTo(-8, hipY + 14, 5, hipY + 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 蹴り：前の足（足元からの位置）と、膝の曲がり
+      let kick = null;
+      if (move === "standMedium") kick = { x: reach(18, 30, 84), y: reach(0, -72, -82), bend: ext > 0.6 ? 2 : 14 };
+      else if (move === "standHeavy") kick = { x: reach(18, -8, 100), y: reach(0, -46, -104), bend: ext > 0.6 ? 2 : 18 };
+      else if (move === "crouchLight") kick = { x: reach(22, 26, 66), y: -6, bend: ext > 0.6 ? 3 : 12 };
+      else if (move === "crouchMedium") kick = { x: reach(22, 14, 90), y: reach(0, -14, -10), bend: ext > 0.6 ? 2 : 14 };
+      else if (move === "crouchHeavy") kick = { x: reach(22, -36, 98), y: -5, bend: ext > 0.6 ? 2 : 8 };
+      else if (move === "airLight") kick = { x: reach(14, 18, 26), y: reach(hipY + 36, hipY + 30, hipY + 26), bend: 28 };
+      else if (move === "airMedium") kick = { x: reach(14, 20, 54), y: reach(hipY + 36, hipY + 20, -146), bend: ext > 0.5 ? 2 : 22 };
+      else if (move === "airHeavy") kick = { x: reach(14, 34, 66), y: reach(hipY + 36, hipY - 20, -8), bend: ext > 0.5 ? 2 : 10 };
+      else if (move === "axe") {
+        // かかとを早めに頭の上まで振り上げて（中段の合図）、振り下ろす
+        const up = Math.min(1, wind * 1.7);
+        kick = ext > 0 || rec ? { x: lerp(18, 78, ext), y: lerp(0, -58, ext), bend: 2 } : { x: lerp(18, 48, up), y: lerp(0, -h - 14, up), bend: 6 };
+      }
+
+      const legW = 12;
+      const hipB = -5;
+      const hipF = 5;
+      if (airborne && kind === "rush") {
+        // 空中の突進：両足を後ろへ流す
+        jointed(hipB, hipY, -40, hipY + 24, 6, legW);
+        jointed(hipF, hipY, -22, hipY + 34, 12, legW);
+      } else if (airborne) {
+        jointed(hipB, hipY, -14, hipY + 40, 12, legW);
+        if (kick) jointed(hipF, hipY, kick.x, kick.y, kick.bend, legW);
+        else jointed(hipF, hipY, 14, hipY + 34, 18, legW);
+      } else if (kick) {
+        jointed(hipB, hipY, crouching ? -18 : -8, 0, crouching ? 16 : 5, legW);
+        jointed(hipF, hipY, kick.x, kick.y, kick.bend, legW);
+      } else if (kind === "rush" || move === "mist" || palm) {
+        const s = Math.max(ext, wind);
+        jointed(hipB, hipY, lerp(-18, -46, s), 0, 3, legW);
+        jointed(hipF, hipY, lerp(20, 40, s), 0, 12, legW);
+      } else if (crouching) {
+        jointed(hipB, hipY, -20, 0, 18, legW);
+        jointed(hipF, hipY, 22, 0, 16, legW);
+      } else {
+        const walk = p === POSE.WALK_FORWARD || p === POSE.GUARD_STAND ? Math.sin(frame * 0.24) * 10 : 0;
+        const wide = p === POSE.STEP || p === POSE.BACKSTEP || kind === "shot" || move === "throw" ? 12 : 0;
+        jointed(hipB, hipY, -18 - walk - wide, 0, 6, legW);
+        jointed(hipF, hipY, 20 + walk + wide, 0, 7, legW);
+      }
+
+      // 胴体：肩が広く腰が細い。帯は差し色
+      ctx.beginPath();
+      ctx.moveTo(lean - 18, shoulderY - 1);
+      ctx.lineTo(lean + 17, shoulderY - 1);
+      ctx.lineTo(11, hipY + 5);
+      ctx.lineTo(-12, hipY + 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = accent;
+      ctx.fillRect(-11, hipY - 9, 23, 6);
+      ctx.fillStyle = "#000";
+      limb(lean, shoulderY, lean + 1, headY, 9);
+      circle(lean + 2, headY, headR);
+      // 結った髪：頭の上から後ろへ長く垂れる
+      const tail = Math.sin(frame * 0.12) * 5;
+      const knot = { x: lean - 5, y: headY - headR + 1 };
+      circle(knot.x, knot.y, 5);
+      ctx.beginPath();
+      ctx.moveTo(knot.x - 1, knot.y - 5);
+      ctx.quadraticCurveTo(knot.x - 28 - blow * 0.4, knot.y - 10 + tail * 0.4, knot.x - 34 - blow * 0.6, knot.y + 26 - blow * 0.7 + tail);
+      ctx.quadraticCurveTo(knot.x - 17, knot.y + 8, knot.x + 1, knot.y + 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      limb(knot.x - 4, knot.y - 4, knot.x - 4, knot.y + 4, 3);
+      ctx.strokeStyle = "#000";
+
+      // 腕：ふだんは開いた掌を前後に構える。hand は掌の位置、palm は掌の向き（ラジアン）
+      let front = { x: lean + 34, y: shoulderY + 14 + breath, bend: -9, palm: -0.9 };
+      let back = { x: lean + 14, y: shoulderY + 30 + breath, bend: -12, palm: -0.6 };
+      if (guarding) {
+        front = { x: lean + 25, y: shoulderY - 9, bend: -14, palm: -1.4 };
+        back = { x: lean + 21, y: shoulderY + 9, bend: -14, palm: -1.4 };
+      } else if (hurt) {
+        front = { x: lean - 22, y: shoulderY - 6, bend: 8, palm: 2.6 };
+        back = { x: lean + 14, y: shoulderY + 34, bend: 6, palm: 1 };
+      } else if (f.grab && f.grab.back && f.grab.timer > SF.characters.BATTLE.throwTechWindow) {
+        // 後ろ投げ：両手で相手を頭の上から後ろへ回す
+        const th = Math.PI * Math.min(1, (f.grab.timer - SF.characters.BATTLE.throwTechWindow) / SF.characters.BATTLE.backThrowFrames);
+        front = { x: lean + 46 * Math.cos(th), y: shoulderY - 44 * Math.sin(th) + 8, bend: -5, palm: -th };
+        back = { x: lean + 40 * Math.cos(th), y: shoulderY - 40 * Math.sin(th) + 18, bend: 5, palm: -th };
+      } else if (throwFollow || move === "throw") {
+        const e = throwFollow ? 1 : Math.max(ext, wind * 0.5);
+        front = { x: lean + lerp(34, 50, e), y: shoulderY + lerp(14, throwFollow ? 46 : 14, e), bend: -5, palm: 0.3 };
+        back = { x: lean + lerp(14, 44, e), y: shoulderY + lerp(30, throwFollow ? 56 : 28, e), bend: -6, palm: 0.3 };
+      } else if (move === "standLight" || move === "mist") {
+        front = { x: lean + reach(34, 16, 52), y: shoulderY + reach(14, 16, 6), bend: ext > 0.5 ? 0 : -12, palm: -1.3 };
+      } else if (kind === "shot") {
+        // 環気：後ろに引いた掌を、体ごと前へ押し出して輪を放つ
+        front = { x: lean + reach(20, -20, 48), y: shoulderY + reach(18, 26, 12), bend: ext > 0.3 ? -2 : 8, palm: -1.4 };
+        back = { x: lean + reach(14, 26, -12), y: shoulderY + reach(30, 12, 32), bend: -8, palm: -0.6 };
+      } else if (kind === "rush") {
+        // 踏雷肘：前腕をたたんで、肘を先にぶつける（下で別に描く）
+        back = { x: lean - 24, y: shoulderY + 26, bend: 6, palm: 2.4 };
+      } else if (kind === "rise") {
+        // 天衝掌：腰から両の掌を真上へ
+        const e = rec ? ext : Math.max(ext, wind * 0.25);
+        // 弱は片手で払う、中は斜め前へ、強は両手で真上へ
+        const out = power === 2 ? 34 : 0;
+        front = { x: lean + lerp(26, 24 + out, e), y: lerp(hipY, headY - (power === 1 ? 40 : 58) + out * 0.6, e), bend: -7, palm: power === 2 ? -1.1 : -1.6 };
+        back = power === 1 ? { x: lean - 16, y: shoulderY + 26, bend: 8, palm: 2.4 } : { x: lean + lerp(12, 8 + out, e), y: lerp(hipY + 4, headY - 52 + out * 0.6, e), bend: 6, palm: power === 2 ? -1.1 : -1.6 };
+      } else if (palm) {
+        // 重環掌・天環雷轟：左右の掌を交互に、最後は両の掌をそろえて突き出す
+        const thrust = { x: lean + lerp(8, 56, palm.out), y: shoulderY + lerp(24, 9, palm.out), bend: palm.out > 0.5 ? -1 : -10, palm: -1.35 };
+        const pulled = { x: lean - 14 - palm.charge * 10, y: shoulderY + 24, bend: 9, palm: -0.6 };
+        const both = palm.last || palm.k < 0;
+        front = both || palm.k % 2 === 0 ? thrust : pulled;
+        back = both ? { ...thrust, x: thrust.x - 4, y: thrust.y + 13 } : palm.k % 2 === 0 ? pulled : thrust;
+        if (palm.charge > 0) front = { ...pulled, y: pulled.y - 10 };
+      } else if (bursting) {
+        // バースト：両腕を大きく開いて気を放つ
+        const e = Math.max(ext, wind * 0.3);
+        front = { x: lean + lerp(16, 48, e), y: shoulderY + lerp(26, -12, e), bend: -6, palm: -0.8 };
+        back = { x: lean - lerp(10, 48, e), y: shoulderY + lerp(26, -12, e), bend: 6, palm: -2.3 };
+      } else if (atk) {
+        front = { x: lean + 24, y: shoulderY + 10, bend: -14, palm: -1.2 };
+        back = { x: lean - 20, y: shoulderY + 22, bend: 8, palm: 2.4 };
+      } else if (p === POSE.STEP) {
+        front = { x: lean + 26, y: shoulderY + 20, bend: -12, palm: -0.4 };
+        back = { x: lean - 22, y: shoulderY + 24, bend: 8, palm: 2.4 };
+      }
+      const arm = (from, a) => {
+        const elbow = jointed(from.x, from.y, a.x, a.y, a.bend, 9);
+        // 前腕に巻いた布（差し色）
+        ctx.strokeStyle = accent;
+        limb(lerp(elbow.x, a.x, 0.42), lerp(elbow.y, a.y, 0.42), lerp(elbow.x, a.x, 0.72), lerp(elbow.y, a.y, 0.72), 6);
+        ctx.strokeStyle = "#000";
+        limb(a.x, a.y, a.x + Math.cos(a.palm) * 9, a.y + Math.sin(a.palm) * 9, 7);
+      };
+      arm({ x: lean - 7, y: shoulderY + 6 }, back);
+      if (kind === "rush") {
+        const e = ext > 0 || rec ? ext : 0;
+        const elbow = { x: lean + lerp(16, 48, e), y: shoulderY + lerp(20, 10, e) };
+        limb(lean + 6, shoulderY + 6, elbow.x, elbow.y, 11);
+        const hand = { x: elbow.x - lerp(4, 26, e), y: elbow.y - lerp(22, 10, e) };
+        limb(elbow.x, elbow.y, hand.x, hand.y, 9);
+        ctx.strokeStyle = accent;
+        limb(lerp(elbow.x, hand.x, 0.3), lerp(elbow.y, hand.y, 0.3), lerp(elbow.x, hand.x, 0.7), lerp(elbow.y, hand.y, 0.7), 6);
+        ctx.strokeStyle = "#000";
+      } else arm({ x: lean + 6, y: shoulderY + 6 }, front);
+
+      // 技の光（差し色）
+      if (atk) {
+        ctx.save();
+        ctx.strokeStyle = accent;
+        ctx.fillStyle = accent;
+        if (move === "standHeavy" && ext > 0) {
+          ctx.globalAlpha = 0.55 * ext;
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.ellipse(8, -92, 94, 22, 0, 0.1, 1.9);
+          ctx.stroke();
+        } else if (move === "crouchHeavy" && ext > 0) {
+          ctx.globalAlpha = 0.55 * ext;
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.ellipse(0, -5, 98, 10, 0, 0.1, 2.6);
+          ctx.stroke();
+        } else if (kind === "shot" && !rec && ext === 0) {
+          // 引いた掌に気が集まる
+          ctx.globalAlpha = 0.8 * wind;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(front.x, front.y, 6 + 6 * wind, 10 + 8 * wind, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (kind === "rush" && !dash && !rec && f.moveFrame >= 5) {
+          ctx.globalAlpha = 0.45;
+          const trail = Math.min(f.moveFrame - 4, 11) * [0, 5, 9, 12][power];
+          ctx.fillRect(-trail, shoulderY + 12, trail, 7);
+          ctx.fillRect(-trail * 0.7, hipY + 8, trail * 0.7, 4);
+          if (ext > 0) {
+            ctx.globalAlpha = 0.85;
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(lean + 44, shoulderY + 10, 24, -1, 1);
+            ctx.stroke();
+          }
+        } else if (kind === "rise" && ext > 0) {
+          // 掌の上へ抜ける風（強いほど輪が多い）
+          ctx.globalAlpha = 0.65 * ext;
+          for (let k = 0; k < power + 1; k++) {
+            ctx.lineWidth = 5 - k;
+            ctx.beginPath();
+            ctx.ellipse(lean + 16 + (power === 2 ? 34 - k * 14 : 0), headY - 40 + k * 34, 38 - k * 7, 10, 0, Math.PI * 1.05, Math.PI * 1.95);
+            ctx.stroke();
+          }
+        }
+        if (dash || (move === "mist" && !rec && f.moveFrame >= 5)) {
+          // 霞抜け：通ったあとに薄い影が残る（飛び道具をすり抜けている間）
+          for (let k = 1; k <= 3; k++) {
+            ctx.globalAlpha = 0.32 - k * 0.08;
+            ctx.beginPath();
+            ctx.ellipse(-k * 26, -h * 0.48, 16, h * 0.44, 0.12, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (move === "axe" && !rec) {
+          // 落雷踵：振り上げたかかとが光り、縦の弧で落ちる（中段の合図）
+          ctx.globalAlpha = ext > 0 ? 0.7 : 0.8 * wind;
+          if (ext > 0) {
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.ellipse(8, -70, 72, 92, 0, -1.35, 0.1);
+            ctx.stroke();
+          } else {
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(kick.x, kick.y, 6 + 10 * wind, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        } else if (move === "airMedium" && ext > 0.9) {
+          ctx.globalAlpha = 0.55;
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.ellipse(2, -78, 74, 84, 0, -1.45, -0.1);
+          ctx.stroke();
+        }
+        if (palm) {
+          // 掌から広がる輪。発ごとに大きくなり、最後の1発は何重にもなる
+          const cx = lean + 62;
+          const cy = shoulderY + 14;
+          if (palm.k >= 0 && !atk.rec) {
+            const t = Math.min(1, palm.since / (palm.last ? 14 : 8));
+            const n = palm.last ? (palm.big ? 5 : 3) : 1;
+            const size = palm.last ? (palm.big ? 96 : 62) : 30 + palm.k * 4;
+            for (let k = 0; k < n; k++) {
+              const u = Math.max(0, t - k * 0.09);
+              ctx.globalAlpha = 0.95 * (1 - t * 0.8);
+              ctx.lineWidth = (palm.last ? 9 : 5) - k;
+              ctx.beginPath();
+              ctx.ellipse(cx + u * (palm.last ? 46 : 18) - k * 15, cy, (10 + size * u) * 0.42, 12 + size * u, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          }
+          if (palm.charge > 0) {
+            // 引いた掌に気が集まる
+            ctx.globalAlpha = 0.9 * palm.charge;
+            ctx.lineWidth = 4;
+            for (let k = 0; k < 2; k++) {
+              ctx.beginPath();
+              ctx.arc(back.x + 4, back.y - 4, 10 + (1 - palm.charge) * 34 + k * 9, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          }
+          if (palm.big && palm.last && !atk.rec) {
+            // 天環雷轟の最後：前の地面から雷が立ちのぼる
+            const seed = Math.floor(frame / 2);
+            ctx.lineJoin = "round";
+            for (let k = 0; k < 4; k++) {
+              const bx = 34 + k * 30;
+              ctx.globalAlpha = Math.max(0, 0.95 - palm.since * 0.05);
+              ctx.beginPath();
+              ctx.moveTo(bx, 0);
+              for (let j = 1; j <= 6; j++) ctx.lineTo(bx + (((seed * 7 + k * 5 + j * 11) % 9) - 4) * 4, -j * 36);
+              ctx.strokeStyle = accent;
+              ctx.lineWidth = 7;
+              ctx.stroke();
+              ctx.strokeStyle = "#fff";
+              ctx.lineWidth = 2.5;
+              ctx.stroke();
+            }
+            ctx.strokeStyle = accent;
+          }
+        }
+        if (bursting) {
+          ctx.globalAlpha = 0.85;
+          ctx.globalAlpha = f.moveFrame <= atk.m.invincible ? 0.85 : 0; // 光っている間は無敵
+          ctx.strokeStyle = "#ffe08a";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.ellipse(0, -h * 0.5, 44, h * 0.6, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = accent;
+        }
+        if ((kind === "rise" || palm) && f.moveFrame <= atk.m.emergeInvincible) {
+          // 天衝掌：無敵の間は体のまわりが光る
+          ctx.globalAlpha = 0.8;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.ellipse(lean * 0.5, -h * 0.5, 40, h * 0.58, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (guarding) {
+        ctx.strokeStyle = p === POSE.BLOCK ? "rgba(160, 220, 255, 0.9)" : "rgba(255, 255, 255, 0.55)";
+        ctx.lineWidth = p === POSE.BLOCK ? 5 : 3;
+        ctx.beginPath();
+        ctx.arc(o.w / 2 + 10, crouching ? -h * 0.45 : -h * 0.6, h * 0.45, -0.8, 0.8);
+        ctx.stroke();
+      }
+      if (SF.game.gaugeGuarding(f)) {
+        // ゲージガード：体の前に、差し色の輪が重なった大きな盾
+        ctx.save();
+        ctx.strokeStyle = accent;
+        for (let k = 0; k < 3; k++) {
+          ctx.globalAlpha = 0.85 - k * 0.22 + 0.1 * Math.sin(frame * 0.5 + k);
+          ctx.lineWidth = 6 - k * 1.5;
+          ctx.beginPath();
+          ctx.ellipse(o.w / 2 + 12 + k * 9, -h * 0.5, 15, h * (0.6 - k * 0.09), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (Math.abs(f.inertia) > 100) {
+        // キャンセルの勢いで滑っている：後ろに風の線が残る
+        const back2 = -Math.sign(f.inertia) * f.facing;
+        ctx.save();
+        ctx.strokeStyle = "#d8f4ff";
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = Math.min(0.8, Math.abs(f.inertia) / 700);
+        for (let k = 0; k < 4; k++) {
+          const y = -h * (0.18 + k * 0.2);
+          ctx.beginPath();
+          ctx.moveTo(back2 * 24, y);
+          ctx.lineTo(back2 * (44 + Math.abs(f.inertia) / 14 - k * 6), y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
 
     // ゲンマ（幻魔）：角のある頭巾と長い衣。足は衣に隠れ、地面から少し浮いている。差し色は目と爪と闇の術
@@ -385,7 +793,7 @@
             ctx.fillStyle = "#12001f";
             ctx.fillRect(cx - half * 0.3, -m.hitbox.y2 * e, half * 0.6, m.hitbox.y2 * e);
           }
-        } else if ((move === "special" || move === "airSpecial" || move === "super") && !atk.rec) {
+        } else if ((move === "special" || move === "airSpecial" || move === "super") && !atk.rec && m.projectile) {
           // 異空間弾：門が先に開いてから弾が出る（弾が出たら門は効果として残る）
           const pr = m.projectile;
           ctx.restore();
@@ -441,7 +849,7 @@
       const hipY = airborne ? -h * 0.42 : crouching ? -h * 0.38 : -h * 0.42;
       let lean = { [POSE.GUARD_STAND]: -4, [POSE.GUARD_CROUCH]: -4, [POSE.BLOCK]: -6, [POSE.WALK_FORWARD]: 3, [POSE.STEP]: 12, [POSE.BACKSTEP]: -8, [POSE.HIT]: -12, [POSE.LAUNCH]: -10, [POSE.THROWN]: -12, [POSE.TECH]: -12, [POSE.THROW]: 6 }[p] || 0;
       if (atk) {
-        const fwd = { standLight: 8, standHeavy: 14, crouchLight: 4, crouchHeavy: 2, special: 10, throw: 8, super: 22, crouchSpecial: -6, airHeavy: 14 }[move] || 4;
+        const fwd = { headbutt: 26, standLight: 8, standHeavy: 14, crouchLight: 4, crouchHeavy: 2, special: 10, throw: 8, super: 22, crouchSpecial: -6, airHeavy: 14 }[move] || 4;
         lean = lerp(-4 * atk.wind, fwd, atk.ext);
         if (stomp && !atk.ext && !atk.rec) lean = -16 * atk.wind; // 足を振り上げる間は体を後ろへ反らす
       }
@@ -542,6 +950,10 @@
           front = { x: lean + lerp(30, 40, e), y: lerp(shoulderY + 40, headY - 70, e) };
           back = { x: lean + lerp(14, 20, e), y: lerp(shoulderY + 48, headY - 62, e) };
           palm = 11;
+        } else if (move === "headbutt") {
+          // 頭突き（4ボタンのゴウ）：両手で相手の肩をつかむように前へ出し、頭から突っ込む
+          front = { x: lean + lerp(26, 40, ext), y: shoulderY + lerp(26, 12, ext) };
+          back = { x: lean + lerp(14, 32, ext), y: shoulderY + lerp(36, 24, ext) };
         } else if (move === "airLight") {
           front = { x: lean + lerp(20, 40, ext), y: shoulderY + lerp(30, 64, ext) };
         } else if (move === "airHeavy") {
@@ -844,7 +1256,7 @@
       const LEAN = { [POSE.GUARD_STAND]: -4, [POSE.GUARD_CROUCH]: -4, [POSE.BLOCK]: -6, [POSE.WALK_FORWARD]: 6, [POSE.STEP]: 18, [POSE.BACKSTEP]: -10, [POSE.HIT]: -14, [POSE.LAUNCH]: -10, [POSE.THROWN]: -12, [POSE.TECH]: -12, [POSE.THROW]: 10, [POSE.DASH_RECOVERY]: 4 };
       let lean = LEAN[p] || 2;
       if (atk) {
-        const fwd = { standLight: 8, standHeavy: 14, crouchLight: 10, crouchHeavy: 6, special: 10, airSpecial: 6, crouchSpecial: 2, throw: 10, super: -2, airLight: 4, airHeavy: 4, airCrouchSpecial: 0 }[move] || 4;
+        const fwd = { headbutt: 26, standLight: 8, standHeavy: 14, crouchLight: 10, crouchHeavy: 6, special: 10, airSpecial: 6, crouchSpecial: 2, throw: 10, super: -2, airLight: 4, airHeavy: 4, airCrouchSpecial: 0 }[move] || 4;
         lean = lerp(-4 * wind, fwd, ext);
       }
       if (f.grab) lean = 12;
@@ -1047,6 +1459,98 @@
 
     // キャラのシルエットを描く。
     // 足元を(0,0)、前（相手の方）を+x、上を-yとした向きで描き、左向きのときは左右反転する
+    // 4ボタンのゴウの技 → 前のゴウの描き方（似た動きの技）
+    const GOU4_POSE = { standMedium: "headbutt", crouchMedium: "crouchLight", crouchHeavy: "crouchLight", airMedium: "airLight", throw: "throw", super1: "super" };
+    function gou4Pose(move) {
+      if (!move) return move;
+      if (GOU4_POSE[move]) return GOU4_POSE[move];
+      if (/^(grab|airGrab)/.test(move)) return "special";
+      if (/^lift/.test(move)) return "crouchSpecial";
+      if (/^stomp/.test(move)) return "crouchHeavy";
+      if (/^rush/.test(move)) return "super";
+      if (/^airDive/.test(move)) return "airHeavy";
+      return move;
+    }
+    // 4ボタンのゲンマの技 → 前のゲンマの描き方（似た動きの技）
+    const GENMA4_POSE = { standMedium: "standLight", crouchMedium: "crouchLight", airMedium: "airHeavy", throw: "throw", super1: "super", super3: "super" };
+    function genma4Pose(move) {
+      if (!move) return move;
+      if (GENMA4_POSE[move]) return GENMA4_POSE[move];
+      if (/^(orb|airOrb|trap)/.test(move)) return "special";
+      if (/^pillar/.test(move)) return "crouchSpecial";
+      if (/^walk/.test(move)) return "standHeavy"; // 現れたところで鎌を振る
+      if (/^(airWalk|airDrop)/.test(move)) return null;
+      return move;
+    }
+    // 技の途中で消えている（影渡り・空渡り・影落とし）
+    function teleporting(f) {
+      const m = f.move && CHARACTERS[f.charId].moves[f.move];
+      return !!(m && m.teleport && f.moveFrame > m.teleport.mark && f.moveFrame <= m.teleport.at);
+    }
+    // 4ボタンのキャラに共通の、ゲージを使ったときの見た目（ゲージガードの盾・キャンセルの勢い・金剛の光・バースト）
+    function drawGauge4Fx(f, state, o) {
+      const { h, accent } = o;
+      const frame = state.frame;
+      if (f.kongo > 0) {
+        // 金剛：体のまわりが差し色に光り、両脇から炎が立ちのぼる
+        ctx.save();
+        ctx.strokeStyle = accent;
+        ctx.globalAlpha = 0.55 + 0.25 * Math.sin(frame * 0.4);
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, -h * 0.5, o.w * 0.95, h * 0.6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = accent;
+        for (let k = 0; k < 6; k++) {
+          const ph = (frame * 0.06 + k * 0.29) % 1;
+          const side = k % 2 ? 1 : -1;
+          ctx.globalAlpha = 0.8 * (1 - ph);
+          ctx.beginPath();
+          ctx.ellipse(side * (o.w * 0.75 + (k % 3) * 6), -h * (0.1 + ph * 0.9), 8 - ph * 5, 16 - ph * 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      if (f.move === "burst") {
+        const m = CHARACTERS[f.charId].moves.burst;
+        ctx.save();
+        ctx.globalAlpha = f.moveFrame <= m.invincible ? 0.85 : 0;
+        ctx.strokeStyle = "#ffe08a";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, -h * 0.5, 52, h * 0.6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (SF.game.gaugeGuarding(f)) {
+        ctx.save();
+        ctx.strokeStyle = accent;
+        for (let k = 0; k < 3; k++) {
+          ctx.globalAlpha = 0.85 - k * 0.22 + 0.1 * Math.sin(frame * 0.5 + k);
+          ctx.lineWidth = 6 - k * 1.5;
+          ctx.beginPath();
+          ctx.ellipse(o.w / 2 + 12 + k * 9, -h * 0.5, 15, h * (0.6 - k * 0.09), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (Math.abs(f.inertia) > 100) {
+        const back2 = -Math.sign(f.inertia) * f.facing;
+        ctx.save();
+        ctx.strokeStyle = "#d8f4ff";
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = Math.min(0.8, Math.abs(f.inertia) / 700);
+        for (let k = 0; k < 4; k++) {
+          const y = -h * (0.18 + k * 0.2);
+          ctx.beginPath();
+          ctx.moveTo(back2 * 24, y);
+          ctx.lineTo(back2 * (44 + Math.abs(f.inertia) / 14 - k * 6), y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
     function drawFighter(f, index, state) {
       const c = CHARACTERS[f.charId];
       const other = state.fighters[1 - index];
@@ -1055,11 +1559,11 @@
       let h = SF.game.fighterHeight(f);
       const w = c.width;
       const p = f.pose;
-      let crouching = f.crouching;
+      let crouching = f.crouching || !!(f.move && c.moves[f.move] && c.moves[f.move].low);
       if (f.move && c.moves[f.move] && c.moves[f.move].shockwave) crouching = false; // 四股踏みは立って足を振り上げる
       const guarding =
         p === POSE.GUARD_STAND || p === POSE.GUARD_CROUCH || p === POSE.BLOCK;
-      let hurt = p === POSE.HIT || p === POSE.LAUNCH || p === POSE.THROWN || p === POSE.TECH;
+      let hurt = p === POSE.HIT || p === POSE.LAUNCH || p === POSE.AIR_HIT || p === POSE.THROWN || p === POSE.TECH;
       // 投げきったあとの、腕を振り抜いた姿
       const throwFollow = p === POSE.THROW && !f.move;
       const airborne = !f.onGround;
@@ -1067,6 +1571,26 @@
       const atk = attackProgress(f);
       const move = atk ? f.move : null;
 
+      if (f.hold) {
+        // 闇柱・極に縛られている：地面から相手の体まで、相手（ゲンマ）の差し色の柱が巻きつく
+        const oa = index === 0 && other.charId === f.charId ? ACCENT_MIRROR[other.charId] : ACCENT[other.charId];
+        const fx = f.x / C.SCALE;
+        const top = f.y / C.SCALE - h;
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = oa;
+        ctx.fillRect(fx - 24, top, 48, C.GROUND_Y - top);
+        ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = oa;
+        ctx.lineWidth = 3;
+        for (let k = 0; k < 3; k++) {
+          const yy = top + h * (0.25 + k * 0.25) + Math.sin(state.frame * 0.4 + k) * 4;
+          ctx.beginPath();
+          ctx.ellipse(fx, yy, 30, 7, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
       ctx.save();
       ctx.translate(f.x / C.SCALE, f.y / C.SCALE);
       ctx.scale(f.facing, 1);
@@ -1118,6 +1642,11 @@
         ctx.translate(0, (h / 2) * lift);
       }
 
+      if (f.charId === "soma") {
+        drawSoma(f, state, { h, w, p, crouching, guarding, hurt, throwFollow, airborne, atk, move, accent });
+        ctx.restore();
+        return;
+      }
       if (f.charId === "genma") {
         drawGenma(f, state, { h, w, p, crouching, guarding, hurt, throwFollow, airborne, atk, move, accent });
         ctx.restore();
@@ -1125,6 +1654,24 @@
       }
       if (f.charId === "gou") {
         drawGou(f, state, { h, w, p, crouching, guarding, hurt, throwFollow, airborne, atk, move, accent });
+        ctx.restore();
+        return;
+      }
+      if (f.charId === "genma4") {
+        // 4ボタンのゲンマ：前のゲンマの体で描く。消えている間は何も描かない（門だけが残る）
+        if (teleporting(f)) {
+          ctx.restore();
+          return;
+        }
+        drawGenma(f, state, { h, w, p, crouching, guarding, hurt, throwFollow, airborne, atk, move: genma4Pose(move), accent });
+        drawGauge4Fx(f, state, { h, w, accent });
+        ctx.restore();
+        return;
+      }
+      if (f.charId === "gou4") {
+        // 4ボタンのゴウ：前のゴウの体で、技の名前を前のゴウの似た技に置き換えて描く
+        drawGou(f, state, { h, w, p, crouching, guarding, hurt, throwFollow, airborne, atk, move: gou4Pose(move), accent });
+        drawGauge4Fx(f, state, { h, w, accent });
         ctx.restore();
         return;
       }
@@ -1517,7 +2064,47 @@
           ctx.restore();
           continue;
         }
-        if (owner.charId === "genma") {
+        if (owner.charId === "soma") {
+          // 環気：進む向きに薄い輪が、広がったり縮んだりしながら飛ぶ。速いものほど輪の間が長くのびる
+          const gap = 8 + Math.abs(p.vx / C.SCALE) * 1.7;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.scale(p.facing, 1);
+          if (p.vy) ctx.rotate(Math.atan2(p.vy, Math.abs(p.vx))); // 空中から撃った球は斜め下を向く
+          ctx.strokeStyle = accent;
+          for (let k = 0; k < 3; k++) {
+            const beat = Math.sin(p.age * 0.45 - k * 0.9) * 3;
+            ctx.globalAlpha = [0.95, 0.5, 0.25][k];
+            ctx.lineWidth = 6 - k * 1.5;
+            ctx.beginPath();
+            ctx.ellipse(4 - k * gap, 0, 9 - k, p.h / 2 + beat - k * 5, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+          continue;
+        }
+        if (p.trap) {
+          // 呪縛陣：地面に描かれた、差し色の陣。消える前は点滅する
+          ctx.save();
+          ctx.translate(x, y + p.h / 2);
+          ctx.globalAlpha = p.life < 40 && Math.floor(p.age / 4) % 2 ? 0.3 : 0.85;
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(0, -3, p.w / 2, 7, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let k = 0; k < 5; k++) {
+            const a = (k * 4 * Math.PI) / 5 + p.age * 0.05;
+            ctx[k ? "lineTo" : "moveTo"](Math.cos(a) * p.w * 0.4, -3 + Math.sin(a) * 5.5);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
+        if (owner.charId === "genma" || owner.charId === "genma4") {
           // 異空間弾：差し色に光る闇の玉。動く向きに尾を引く
           ctx.save();
           ctx.translate(x, y);
@@ -1555,6 +2142,31 @@
     }
 
     // 当たった火花（白とオレンジ）、ガードの火花（青白）、文字（投げ抜け）
+    // キャンセルで止まっている間に押した方向の矢印
+    function drawCancelAim(state) {
+      for (const f of state.fighters) {
+        const c = f.cancelling;
+        if (!c || (!c.x && (!c.y || f.onGround))) continue;
+        const dy = f.onGround ? 0 : c.y;
+        ctx.save();
+        ctx.translate(f.x / C.SCALE, f.y / C.SCALE - 80);
+        ctx.rotate(Math.atan2(dy, c.x));
+        ctx.fillStyle = "#fff";
+        ctx.globalAlpha = 0.9;
+        for (let k = 0; k < 2; k++) {
+          const x = 52 + k * 20 + (state.cancelFreeze % 6);
+          ctx.beginPath();
+          ctx.moveTo(x, -14);
+          ctx.lineTo(x + 16, 0);
+          ctx.lineTo(x, 14);
+          ctx.lineTo(x + 5, 0);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
     function drawEffects(state) {
       for (const e of state.effects) {
         if (e.kind === "smoke") {
@@ -1571,6 +2183,39 @@
             circle(e.x + Math.cos(a) * 30 * t, e.y + Math.sin(a) * 50 * t, 16 + 14 * t);
           }
           ctx.restore();
+          continue;
+        }
+        if (e.kind === "cancel" || e.kind === "burst") {
+          // キャンセル：細い輪が1つ広がる。バースト：太い輪がいくつも広がり、光があふれる
+          const t = 1 - e.life / e.max;
+          const big = e.kind === "burst";
+          ctx.save();
+          if (big) {
+            const r = 40 + 190 * Math.min(1, t * 1.6);
+            const g = ctx.createRadialGradient(e.x, e.y, 6, e.x, e.y, r);
+            g.addColorStop(0, `rgba(255, 246, 214, ${0.9 * (1 - t)})`);
+            g.addColorStop(0.6, `rgba(255, 176, 74, ${0.45 * (1 - t)})`);
+            g.addColorStop(1, "rgba(255, 120, 40, 0)");
+            ctx.fillStyle = g;
+            ctx.fillRect(e.x - r, e.y - r, r * 2, r * 2);
+          }
+          ctx.strokeStyle = big ? "#fff1c4" : "#d8f4ff";
+          for (let k = 0; k < (big ? 3 : 1); k++) {
+            const u = Math.max(0, Math.min(1, t * 1.5 - k * 0.18));
+            if (u <= 0) continue;
+            ctx.globalAlpha = 1 - u;
+            ctx.lineWidth = (big ? 12 : 7) * (1 - u) + 1;
+            ctx.beginPath();
+            ctx.arc(e.x, e.y, 24 + (big ? 170 : 80) * u, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+          if (big) {
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, e.life / 12);
+            outlined("バースト！", Math.max(80, Math.min(C.STAGE_WIDTH - 80, e.x)), e.y - 115, 26, "#ffe08a", "center", true);
+            ctx.restore();
+          }
           continue;
         }
         if (e.kind === "swap") {
@@ -1668,13 +2313,13 @@
           const half = ctx.measureText(e.text).width / 2 + 8;
           const tx = Math.max(half, Math.min(C.STAGE_WIDTH - half, e.x));
           ctx.strokeText(e.text, tx, e.y - (45 - e.life) * 0.5);
-          ctx.fillStyle = "#bfe6ff";
+          ctx.fillStyle = e.counter ? "#ff9a4a" : "#bfe6ff";
           ctx.fillText(e.text, tx, e.y - (45 - e.life) * 0.5);
           ctx.restore();
           continue;
         }
         const t = e.life / 14;
-        const r = (e.kind === "hit" ? 26 : 20) * (1.3 - t * 0.5);
+        const r = (e.kind === "hit" ? (e.counter ? 44 : 26) : 20) * (1.3 - t * 0.5);
         ctx.save();
         ctx.translate(e.x, e.y);
         ctx.globalAlpha = Math.min(1, t * 1.5);
@@ -1696,9 +2341,10 @@
 
     // 当たり判定を見えるようにする（Hキー）。青＝やられる範囲、赤＝当たる範囲、緑＝投げの掴める範囲、黄色の点線＝影縫い範囲
     function drawBoxes(state) {
-      for (const f of [...state.fighters, ...state.fighters.map((x) => x.clone).filter(Boolean)]) {
+      for (const f of [...state.fighters, ...state.fighters.map((x) => x.clone).filter(Boolean), ...state.fighters.map((x) => x.echo && x.echo.now).filter(Boolean)]) {
+        const shadow = f.echoKey !== undefined; // 影重ねの影には、やられる範囲がない
         for (const body of [SF.game.hurtbox(f), SF.game.limbHurtbox(f)]) {
-          if (!body) continue;
+          if (!body || shadow) continue;
           ctx.fillStyle = "rgba(60, 140, 255, 0.25)";
           ctx.strokeStyle = "rgba(60, 140, 255, 0.9)";
           ctx.lineWidth = 1;
@@ -1932,9 +2578,56 @@
       });
     }
 
+    // 4ボタンのキャラのゲージ：3本に分かれた帯。たまった本数を判子の中に数字で出し、その本数で使えるものを帯の上に書く
+    function drawGauge4(state, f, i) {
+      const w = 300;
+      const h = 16;
+      const y = C.GROUND_Y + 26;
+      const x = i === 0 ? 40 : C.STAGE_WIDTH - 40 - w;
+      const left = i === 0;
+      const bars = SF.characters.BATTLE.gauge4.bars;
+      const count = Math.floor(f.gauge / SF.game.GAUGE_FULL);
+      const max = count >= bars;
+      seal(left ? x + 13 : x + w - 13, y + h / 2, 26, String(count), f.gauge > 0);
+      const bx = left ? x + 32 : x;
+      const bw = w - 32;
+      const gap = 5;
+      const cell = (bw - gap * (bars - 1)) / bars;
+      const pulse = 0.5 + 0.5 * Math.sin(state.frame / 5);
+      const guard = SF.game.gaugeGuarding(f);
+      for (let k = 0; k < bars; k++) {
+        const cx = left ? bx + k * (cell + gap) : bx + bw - cell - k * (cell + gap);
+        const rate = Math.max(0, Math.min(1, f.gauge / SF.game.GAUGE_FULL - k));
+        ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+        ctx.fillRect(cx, y, cell, h);
+        // 1本たまった帯は金色、たまっている途中は朱色。ゲージガード中は水色
+        ctx.fillStyle = guard ? "#7fd8ff" : rate >= 1 ? (max ? `rgb(255, ${190 + 50 * pulse}, ${90 + 100 * pulse})` : "#f0b84a") : SHU;
+        const fw = cell * rate;
+        ctx.fillRect(left ? cx : cx + cell - fw, y, fw, h);
+        // 半分の印（キャンセル1回分）
+        ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+        ctx.fillRect(cx + cell / 2 - 1, y, 2, h);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "rgba(243, 234, 216, 0.5)";
+        ctx.strokeRect(cx, y, cell, h);
+      }
+      if (f.echo) {
+        // 影重ねの残り時間：白い線
+        const tw = Math.round((bw * f.echo.timer) / SF.characters.BATTLE.echo.frames);
+        ctx.fillStyle = PAPER;
+        ctx.fillRect(left ? bx : bx + bw - tw, y + h + 3, tw, 3);
+      }
+      const note = f.echo ? `影重ね のこり${Math.ceil(f.echo.timer / C.FPS)}秒` : guard ? "ゲージガード" : SF.game.canBurst(f) ? `バースト ${keyOf(BUTTON.LIGHT)}＋${keyOf(BUTTON.MEDIUM)}＋${keyOf(BUTTON.HEAVY)}` : max ? `3ゲージ技 ${keyOf(BUTTON.SPECIAL)}＋${keyOf(BUTTON.MEDIUM)}＋${keyOf(BUTTON.HEAVY)}` : null;
+      if (note) outlined(note, left ? x : x + w, y - 12, 15, guard ? "#bfeaff" : "#ffcf6b", left ? "left" : "right", false);
+    }
+
     // ゲージ：画面の下（地面の上）に左右それぞれ。満タンになると金色に脈打って「ゲージ技 I＋O」と出る。
     // リンの練気で強くなっている間は残り時間を白い線で出す
     function drawGauge(state, f, i) {
+      if (CHARACTERS[f.charId].buttons === 4) {
+        drawGauge4(state, f, i);
+        return;
+      }
       const w = 280;
       const h = 14;
       const y = C.GROUND_Y + 26;
@@ -2106,7 +2799,7 @@
         inkPanel(x, y, 250, 76, 0.7);
         text(t.name, x + 12, y + 16, 16, PAPER, "left", "bold", true);
         const rows = [
-          `発生 ${t.buff ? "−" : t.startup + "F"}　持続 ${t.buff || t.projectile ? "−" : t.active + "F"}　硬直 ${t.recovery === null ? "着地まで" : t.recovery + "F"}`,
+          t.echo ? "少し遅れて同じ動きをする影が付く" : `発生 ${t.buff ? "−" : t.startup + "F"}　持続 ${t.buff || t.projectile ? "−" : t.active + "F"}　硬直 ${t.recovery === null ? "着地まで" : t.recovery + "F"}`,
           t.kind === "throw" ? `投げ　${t.noTech ? "投げ抜けできない" : "投げ抜けできる"}` : `当てて ${adv(t.hitAdv)}　ガードされて ${adv(t.blockAdv)}`,
         ];
         rows.forEach((r, k) => text(r, x + 12, y + 40 + k * 20, 12, "rgba(243,234,216,0.85)", "left", "normal"));
@@ -2114,7 +2807,7 @@
       ctx.fillStyle = "rgba(10, 5, 8, 0.7)";
       ctx.fillRect(0, C.STAGE_HEIGHT - 24, C.STAGE_WIDTH, 24);
       text(
-        `トレーニング　H：当たり判定（${info.showBoxes ? "表示中" : "なし"}）　G：ゲージ満タン（${info.fullGauge ? "オン" : "オフ"}）　3：相手の動きを変える　4：CPUにする　Esc：一時停止`,
+        `トレーニング　H：当たり判定（${info.showBoxes ? "表示中" : "なし"}）${CHARACTERS[me.charId].moves.super || CHARACTERS[me.charId].buttons === 4 ? `　G：ゲージ満タン（${info.fullGauge ? "オン" : "オフ"}）` : ""}　3：相手の動きを変える　4：CPUにする　Esc：一時停止`,
         C.STAGE_WIDTH / 2,
         C.STAGE_HEIGHT - 12,
         12,
@@ -2152,12 +2845,12 @@
 
     // ---- メニュー（タイトル・モード選択・キャラ選択）と、試合の上に出す小さなメニュー ----
 
-    const CHAR_NOTE = { kagetsu: "リーチが長く一撃が重い剣士", rin: "速くて手数で攻める拳法家", genma: "ワープと術で翻弄する悪役", gou: "近づいて投げる力自慢の大男", mukuro: "頭を外して挟み撃つゾンビ", kage: "影に潜り分身で挟む隠しキャラ" };
+    const CHAR_NOTE = { soma: "掌と蹴りで戦う標準型の体術使い", kagetsu: "リーチが長く一撃が重い剣士", rin: "速くて手数で攻める拳法家", genma: "ワープと術で翻弄する悪役", genma4: "ワープと術で翻弄する悪役", gou: "近づいて投げる力自慢の大男", gou4: "近づいて投げる力自慢の大男", mukuro: "頭を外して挟み撃つゾンビ", kage: "影に潜り分身で挟む隠しキャラ" };
     // キャラ一覧に出す短い説明
-    const CHAR_SHORT = { kagetsu: "飛び道具と対空", rin: "速さで攻める", genma: "離れて術で戦う", gou: "投げで大ダメージ", mukuro: "頭で有利を取る", kage: "分身で表裏" };
+    const CHAR_SHORT = { soma: "何でもできる標準型", kagetsu: "飛び道具と対空", rin: "速さで攻める", genma: "離れて術で戦う", genma4: "門から現れて術で翻弄", gou: "投げで大ダメージ", gou4: "投げで大ダメージ", mukuro: "頭で有利を取る", kage: "分身で表裏" };
     // 判子に使う1文字
-    const CHAR_SEAL = { kagetsu: "影", rin: "拳", genma: "冥", gou: "剛", mukuro: "骸", kage: "朧" };
-    const LEVEL_NOTE = ["はじめての人に", "慣れてきたら", "腕に自信がある人に", "対戦から学んだCPU"];
+    const CHAR_SEAL = { soma: "蒼", kagetsu: "影", rin: "拳", genma: "冥", genma4: "冥", gou: "剛", gou4: "剛", mukuro: "骸", kage: "朧" };
+    const LEVEL_NOTE = ["はじめての人に", "慣れてきたら", "腕に自信がある人に", "対戦から学んだCPU", "あなたの癖を覚えて、突いてくる"];
     const HINT_MENU = "↑↓：えらぶ　Enter：決定　Esc：もどる";
     const HINT_SELECT = "↑↓：項目をえらぶ　←→：変える　Enter：決定　Esc：もどる";
     const SIDE_COLOR = [SHU, "#3d6fb5"]; // あなた（左）＝朱、相手（右）＝藍
@@ -2173,6 +2866,11 @@
       }
       return previews[key];
     }
+    // タイトルとモード選択に立たせる2人（選べるキャラの先頭から。1人だけなら同キャラ）
+    const titlePair = () => {
+      const [first, second = first] = SF.characters.roster.active;
+      return [first, second];
+    };
     function drawPreview(chars, xs, tick) {
       const st = previewState(chars, xs);
       st.frame = tick; // 鉢巻をなびかせる
@@ -2206,10 +2904,10 @@
     }
 
     function drawTitle(tick, menu) {
-      const sun = menu ? SF.menu.sunset(menu) : 0;
+      const sun = menu && SF.characters.roster.active.includes("kage") ? SF.menu.sunset(menu) : 0;
       drawBackground(sun);
-      drawPreview(["kagetsu", "rin"], [C.STAGE_WIDTH * 0.3, C.STAGE_WIDTH * 0.7], tick);
-      if (menu) drawTitleKage(menu, sun, tick);
+      drawPreview(titlePair(), [C.STAGE_WIDTH * 0.3, C.STAGE_WIDTH * 0.7], tick);
+      if (menu && SF.characters.roster.active.includes("kage")) drawTitleKage(menu, sun, tick);
       // 上を暗くして文字を読みやすく
       const shade = ctx.createLinearGradient(0, 0, 0, 290);
       shade.addColorStop(0, "rgba(10, 5, 20, 0.8)");
@@ -2249,7 +2947,7 @@
 
     function drawModeSelect(menu, tick) {
       drawBackground();
-      drawPreview(["kagetsu", "rin"], [C.STAGE_WIDTH * 0.66, C.STAGE_WIDTH * 0.86], tick);
+      drawPreview(titlePair(), [C.STAGE_WIDTH * 0.66, C.STAGE_WIDTH * 0.86], tick);
       // 左側を墨で暗く
       const shade = ctx.createLinearGradient(0, 0, C.STAGE_WIDTH * 0.62, 0);
       shade.addColorStop(0, "rgba(8, 4, 10, 0.85)");
@@ -2351,8 +3049,8 @@
         if (row.kind === "level" && SF.cpu.LEVELS[p.levels[row.side]].learned) note = "どの試合からも学ぶCPU";
         if (row.kind === "level") {
           // 強さを判子の数でも見せる
-          const lv = p.levels[row.side];
-          for (let k = 0; k < SF.cpu.LEVELS.length; k++) {
+          const lv = SF.menu.levelPlace(p.levels[row.side]);
+          for (let k = 0; k < SF.menu.levels().length; k++) {
             ctx.fillStyle = k <= lv ? (sel ? PAPER : "#e07a4a") : "rgba(243,234,216,0.2)";
             ctx.fillRect(x + w - 70 + k * 14, y + rowH / 2 - 4, 9, 9);
           }
@@ -2361,9 +3059,9 @@
         if (under) text(note, vx, y + rowH - 7, 10, sel ? "rgba(243,234,216,0.8)" : "rgba(243,234,216,0)", "center", "normal");
         if (sel && !off) {
           // 左右で変えられることを示す矢印（端の強さでは、それ以上いけない側を薄く）
-          const lv = row.kind === "level" ? p.levels[row.side] : 0;
+          const lv = row.kind === "level" ? SF.menu.levelPlace(p.levels[row.side]) : 0;
           let canL = row.kind !== "level" || lv > 0;
-          let canR = row.kind !== "level" || lv < SF.cpu.LEVELS.length - 1;
+          let canR = row.kind !== "level" || lv < SF.menu.levels().length - 1;
           if (row.kind === "partner") {
             canL = p.partner > 0;
             canR = p.partner < SF.menu.partners().length - 1;
@@ -2440,35 +3138,59 @@
     }
 
     // キーコンフィグ画面。左に操作の名前、右に今のキー（札）
+    // キーの割り当ての表。左の列が移動と攻撃、右の列が同時押しの操作。each(操作, 番号, x, y, 幅, 高さ) を1つずつ呼ぶ
+    function keyColumns(top, rowH, gap, each) {
+      const left = 330;
+      const right = 480;
+      const space = 20;
+      const x0 = (C.STAGE_WIDTH - left - space - right) / 2;
+      text("移動と攻撃", x0 + 4, top, 14, "#ffcf6b", "left", "bold", true);
+      text("同時押しを1つのキーで出す（決めなくてもよい）", x0 + left + space + 4, top, 14, "#ffcf6b", "left", "bold", true);
+      KC.ACTIONS.forEach((a, r) => {
+        const row = a.how ? r - KC.BASIC : r;
+        each(a, r, a.how ? x0 + left + space : x0, top + 14 + row * (rowH + gap), a.how ? right : left, rowH);
+      });
+    }
+    // 1行の中身：操作の名前、もとの押し方、今のキー
+    function keyRow(a, x, y, w, h, color, waiting, tick) {
+      const mid = y + h / 2;
+      text(a.label, x + 28, mid + 1, 17, color, "left", "bold", true);
+      if (a.how) text(a.how, x + 160, mid + 1, 13, "rgba(243,234,216,0.6)", "left", "normal");
+      if (waiting) {
+        if (Math.floor(tick / 20) % 2 === 0) text("キーを押してください", x + w - 14, mid, 15, "#ffcf6b", "right");
+        return;
+      }
+      const label = KC.keyLabel(bindings[a.id]);
+      if (!bindings[a.id]) {
+        text(label, x + w - 18, mid + 1, 14, "rgba(243,234,216,0.5)", "right", "normal");
+        return;
+      }
+      setFont(15, "bold", false);
+      const cw = Math.max(24, ctx.measureText(label).width + 13.5);
+      keyChip(label, x + w - 14 - cw, mid, 15);
+    }
+
     function drawKeyConfig(screen, tick) {
       drawBackground();
       dim(0.65);
       heading("キーコンフィグ", 38, 30);
-      text("操作をえらんで Enter を押し、使いたいキーを押してください（ほかの操作と同じキーなら入れ替わります）", C.STAGE_WIDTH / 2, 76, 13, "#ffd8a0", "center", "normal");
-      const w = 440;
-      const x = (C.STAGE_WIDTH - w) / 2;
-      const rowH = 36;
-      const top = 96;
-      KC.ROWS.forEach((row, r) => {
-        const y = top + r * (rowH + 4) + (row.kind === "action" ? 0 : 10);
+      text("操作をえらんで Enter を押し、使いたいキーを押してください（ほかの操作と同じキーなら入れ替わります）", C.STAGE_WIDTH / 2, 74, 13, "#ffd8a0", "center", "normal");
+      keyColumns(98, 32, 3, (a, r, x, y, w, h) => {
         const sel = r === screen.cursor;
-        menuRow(x, y, w, rowH, sel);
-        if (row.kind !== "action") {
-          text(row.label, C.STAGE_WIDTH / 2, y + rowH / 2 + 1, 18, sel ? PAPER : "rgba(243,234,216,0.6)", "center", "bold", true);
-          return;
-        }
-        text(row.label, x + 34, y + rowH / 2 + 1, 19, sel ? PAPER : "rgba(243,234,216,0.75)", "left", "bold", true);
-        if (sel && screen.waiting) {
-          if (Math.floor(tick / 20) % 2 === 0) text("キーを押してください", x + w - 16, y + rowH / 2, 16, "#ffcf6b", "right");
-          return;
-        }
-        const label = KC.keyLabel(bindings[row.id]);
-        setFont(15, "bold", false);
-        const cw = Math.max(24, ctx.measureText(label).width + 13.5);
-        keyChip(label, x + w - 16 - cw, y + rowH / 2, 15);
+        menuRow(x, y, w, h, sel);
+        keyRow(a, x, y, w, h, sel ? PAPER : "rgba(243,234,216,0.75)", sel && screen.waiting, tick);
       });
-      if (screen.message) text(screen.message, C.STAGE_WIDTH / 2, C.STAGE_HEIGHT - 50, 14, "#cfe3ff", "center", "normal");
-      hint(screen.waiting ? "使いたいキーを押す　Esc：やめる" : "↑↓：えらぶ　Enter：キーを変える　Esc：もどる");
+      KC.ROWS.forEach((row, r) => {
+        if (row.kind === "action") return;
+        const w = 240;
+        const x = C.STAGE_WIDTH / 2 + (row.kind === "reset" ? -w - 10 : 10);
+        const sel = r === screen.cursor;
+        menuRow(x, 438, w, 32, sel);
+        text(row.label, x + w / 2, 455, 17, sel ? PAPER : "rgba(243,234,216,0.6)", "center", "bold", true);
+      });
+      if (screen.message) text(screen.message, C.STAGE_WIDTH / 2, C.STAGE_HEIGHT - 46, 14, "#cfe3ff", "center", "normal");
+      const row = KC.ROWS[screen.cursor];
+      hint(screen.waiting ? `使いたいキーを押す　Esc：やめる${row.how ? "　Delete：キーをなしにする" : ""}` : "↑↓←→：えらぶ　Enter：キーを変える　Esc：もどる");
       ctx.textAlign = "left";
     }
 
@@ -2480,47 +3202,63 @@
         title: "基本の動き",
         rows: [
           ["{LEFT} {RIGHT}", "左右に移動"],
-          ["相手と反対", "立ちガード（相手と反対の向きに歩くとガード）"],
+          ["相手と反対", "立ちガード。跳んでいる間も押せば空中ガード（防げない技もある）"],
           ["{DOWN}", "しゃがむ（{DOWN}＋相手と反対でしゃがみガード）"],
           ["{JUMP}", "ジャンプ（{LEFT} か {RIGHT} と一緒で斜めジャンプ）"],
-          ["前を2回", "ステップ・ダッシュ・ワープ・踏み込み（キャラで変わる）"],
-          ["後ろを2回", "バックステップ（ゲンマは後ろへワープ）"],
+          ["前を2回", "ステップ（素早く前に出る）"],
+          ["後ろを2回", "バックステップ（下がり始めは攻撃が当たらない）"],
         ],
         tip: "下段は しゃがみガード、中段と空中攻撃は 立ちガードでしか防げません。",
       },
       {
         title: "攻撃",
         rows: [
-          ["{LIGHT}", "弱攻撃（速い）"],
-          ["{HEAVY}", "強攻撃（遅いけど痛い）"],
-          ["{DOWN}＋{LIGHT} / {HEAVY}", "しゃがみ攻撃（下段）"],
-          ["空中で {LIGHT} / {HEAVY}", "空中攻撃（1回のジャンプで1回）"],
-          ["{SPECIAL}", "必殺技"],
-          ["{DOWN}＋{SPECIAL}", "対空の必殺技（跳んできた相手に）"],
-          ["{LIGHT}＋{HEAVY}", "投げ（近くで。投げられたら8F以内に同じ押し方で投げ抜け）"],
+          ["{LIGHT} {MEDIUM} {HEAVY}", "弱・中・強攻撃（強いほど長くて痛いが、遅い）"],
+          ["{DOWN}＋{LIGHT} {MEDIUM} {HEAVY}", "しゃがみ攻撃（下段。強はダウン）"],
+          ["空中 {LIGHT} {MEDIUM} {HEAVY}", "空中攻撃（弱＝速い、中＝上に強い、強＝飛び込み）"],
+          ["{SPECIAL}＋{LIGHT} {MEDIUM} {HEAVY}", "必殺技。方向（なし・前・下・後ろ）で種類が変わる。空中でも出る"],
+          ["カウンターヒット", "相手の技の出だしに当てると、ダメージ1.2倍＋技ごとの効果"],
+          ["{LIGHT}＋{MEDIUM}", "投げ（後ろを押しながらで後ろ投げ。8F以内に同じ押し方で投げ抜け）"],
         ],
         tip: "ガードを固める相手には投げ、投げようとする相手には攻撃が勝ちます。",
       },
       {
-        title: "つなぎとゲージ",
+        title: "つなぎ",
         rows: [
-          ["{LIGHT} → {HEAVY}", "当たるかガードされたらつながる（リンは {LIGHT} → {LIGHT} → {HEAVY}）"],
-          ["→ {SPECIAL}", "{LIGHT} {HEAVY} {DOWN}＋{LIGHT} の途中で必殺技を出せる（キャンセル）"],
-          ["コンボ補正", "連続技は2発目90%、3発目80%…とダメージが下がる"],
-          ["ゲージ", "画面の下。攻撃を当てる・受ける・ガードすると溜まる"],
-          ["{HEAVY}＋{SPECIAL}", "ゲージが満タン（金色）のときゲージ技"],
-          ["消極的", "前に出ず飛び道具だけの時間が5秒続くとゲージが減る"],
+          ["{LIGHT} → {MEDIUM} → {HEAVY}", "当たるかガードされたら、強い方へつながる（弱は2回まで）"],
+          ["→ 必殺技", "弱と中の途中で必殺技を出せる（強からは出せない）"],
+          ["基本の連続技", "{LIGHT} → {LIGHT} → {MEDIUM} → 前＋{SPECIAL}＋{MEDIUM}"],
+          ["下段の連続技", "{DOWN} を押したまま {LIGHT} → {MEDIUM} → {HEAVY}"],
+          ["空中コンボ", "{MEDIUM} → {DOWN}＋{SPECIAL}＋{HEAVY} → {JUMP} → {LIGHT} → {LIGHT} → {MEDIUM} → 必殺技"],
+          ["ダウンする技", "倒れるまで少し当たり判定が残る。キャンセルや飛び道具なら続く"],
+          ["コンボ補正", "1発ごとに10%下がる。投げのあとは−20%、キャンセル1回ごとに−10%"],
         ],
-        tip: "ゲージ技はどんな技の途中からでも出せます。体力バーの朱色は今減った分です。",
+        tip: "体力バーの朱色は今減った分です。連続技の途中や最後に、ゲージの技も使えます（次のページ）。",
       },
-      ...CHAR_IDS.map((id) => ({ title: CHARACTERS[id].name, char: id })),
+      {
+        title: "ゲージ",
+        rows: [
+          ["{MEDIUM}＋{HEAVY}", "キャンセル（0.5本）：いつでも動きを止める。停止中に押した方向へ勢いがつく"],
+          ["{SPECIAL}＋{LIGHT}＋{MEDIUM}", "1ゲージ技：打ち終わるまで無敵。連続技の締めや切り返しに。必殺技からも出せる"],
+          ["{SPECIAL}＋{MEDIUM}＋{HEAVY}", "3ゲージ技：6秒間、少し遅れて同じ動きをする影が付く"],
+          ["{LIGHT}＋{MEDIUM}＋{HEAVY}", "バースト（2本）：やられ中・投げられ中・ダウン中に吹き飛ばす。ガードできる"],
+          ["{SPECIAL}＋ガード", "ゲージガード：押している間ゲージが減る。相手と大きく離れ、削られない"],
+          ["ゲージの溜まり方", "攻撃を当てる・受ける・防ぐ・前に出ると溜まる。最大3本。下がり続けると減る"],
+        ],
+        tip: "1ゲージ技を受けている間と、相手に影が付いている間は、バーストを出せません。",
+      },
+      // 4ボタンのキャラは技が多いので、通常技と必殺技の2ページ
+      ...CHAR_IDS.flatMap((id) =>
+        CHARACTERS[id].buttons === 4
+          ? [{ title: `${CHARACTERS[id].name}：通常技`, char: id, part: "normal" }, { title: `${CHARACTERS[id].name}：必殺技`, char: id, part: "special" }, { title: "空中必殺技", char: id, part: "air" }]
+          : [{ title: CHARACTERS[id].name, char: id }]
+      ),
       {
         title: "便利なキー",
         rows: [
           ["Esc", "一時停止（音量・資料を見る・キャラ選択・タイトルへ）"],
           ["M", "音のオン／オフ（どの画面でも）"],
           ["H", "当たり判定と、押しているキーなどを表示"],
-          ["G", "トレーニング：ゲージをずっと満タンにする"],
           ["3", "相手を練習相手に（押すたびに動きが変わる）"],
           ["4", "練習相手からCPUにもどす"],
         ],
@@ -2556,8 +3294,148 @@
       ["headHop", "頭なし {DOWN}＋{SPECIAL}"],
       ["super", "{HEAVY}＋{SPECIAL}"],
     ];
+    const MOVE_ORDER4 = [
+      ["standLight", "{LIGHT}"],
+      ["standMedium", "{MEDIUM}"],
+      ["standHeavy", "{HEAVY}"],
+      ["crouchLight", "{DOWN}＋{LIGHT}"],
+      ["crouchMedium", "{DOWN}＋{MEDIUM}"],
+      ["crouchHeavy", "{DOWN}＋{HEAVY}"],
+      ["airLight", "空中 {LIGHT}"],
+      ["airMedium", "空中 {MEDIUM}"],
+      ["airHeavy", "空中 {HEAVY}"],
+      ["throw", "{LIGHT}＋{MEDIUM}"],
+      ["super1", "{SPECIAL}＋{LIGHT}＋{MEDIUM}"],
+      ["super3", "{SPECIAL}＋{MEDIUM}＋{HEAVY}"],
+    ];
+    const SPECIAL_ORDER4 = [["neutral", ""], ["forward", "前＋"], ["down", "{DOWN}＋"], ["back", "後ろ＋"]].flatMap(([dir, how]) =>
+      [["Light", "{LIGHT}"], ["Medium", "{MEDIUM}"], ["Heavy", "{HEAVY}"]].map(([power, key]) => [dir, power, `${how}{SPECIAL}＋${key}`])
+    );
+    // 4ボタンのキャラの技の役割（ひとこと）
+    const MOVE_ROLE = {
+      soma: {
+        standLight: "近くの最速", standMedium: "牽制と連続技", standHeavy: "長い一発", crouchLight: "最速の下段", crouchMedium: "長い下段", crouchHeavy: "ダウンさせる下段",
+        airLight: "速い。中・強にも", airMedium: "上の相手を落とす", airHeavy: "飛び込み", throw: "ガードを崩す", super1: "無敵。締めと切り返し", super3: "遅れて動く影が付く",
+        shotLight: "遅い球について行く", shotMedium: "ふつうの速さ", shotHeavy: "速い球で刺す",
+        rushLight: "防がれても有利", rushMedium: "当てて端へ運ぶ", rushHeavy: "当てて入れ替わる",
+        riseLight: "無敵。最速", riseMedium: "無敵。遠めの跳び", riseHeavy: "無敵。空中コンボへ",
+        airShotLight: "急な角度で下へ", airShotMedium: "45度くらい", airShotHeavy: "浅い角度で遠くへ",
+        airRushLight: "すり抜けて裏へ", airRushMedium: "真横に突進・運ぶ", airRushHeavy: "斜め下へ飛び込む",
+        airRiseLight: "無敵。最速", airRiseMedium: "無敵。前へ伸びる", airRiseHeavy: "無敵。高く昇る",
+        feintLight: "下がって下段", feintMedium: "球をすり抜ける", feintHeavy: "中段で崩す",
+      },
+      gou4: {
+        standLight: "弱なのに長い", standMedium: "近くの連続技", standHeavy: "1発受け止める", crouchLight: "最速の下段", crouchMedium: "長めの下段", crouchHeavy: "ダウンさせる下段",
+        airLight: "速い。弱へ2発", airMedium: "上の相手を落とす", airHeavy: "飛び込み", throw: "広めに掴む", super1: "無敵。連続技から掴む", super3: "投げが強くなる",
+        grabLight: "近くを速く掴む", grabMedium: "ふつうの距離", grabHeavy: "踏み込んで遠くまで",
+        rushLight: "球をすり抜ける", rushMedium: "当てて端へ運ぶ", rushHeavy: "1発受け止める",
+        liftLight: "近い跳びを掴む", liftMedium: "遠めの跳びを掴む", liftHeavy: "高い所を掴む",
+        stompLight: "地震で崩す", stompMedium: "地震でダウン", stompHeavy: "ガードできない",
+        airGrabLight: "空中の相手を掴む", airGrabMedium: "空中の相手を掴む", airGrabHeavy: "広く掴む",
+        airDiveLight: "真下へ落ちる", airDiveMedium: "斜め前へ落ちる", airDiveHeavy: "遠くへ落ちる",
+      },
+      genma4: {
+        standLight: "近くの最速", standMedium: "門から伸びる腕", standHeavy: "長い一発", crouchLight: "最速の下段", crouchMedium: "遠くまで届く下段", crouchHeavy: "ダウンさせる下段",
+        airLight: "速い。浮いて何度も", airMedium: "上の相手を落とす", airHeavy: "飛び込み", throw: "ガードを崩す", super1: "無敵。押し続ける球", super3: "門が開いて球が出続ける",
+        orbLight: "近くの門から遅い球", orbMedium: "相手を追う球", orbHeavy: "遠くの門から速い球",
+        walkLight: "相手の前に現れる", walkMedium: "相手の裏に現れる", walkHeavy: "真上から落ちる（中段）",
+        pillarLight: "無敵。最速の対空", pillarMedium: "無敵。離れた所に柱", pillarHeavy: "無敵。縛って叩きつける",
+        trapLight: "近くに罠", trapMedium: "中くらいの所に罠", trapHeavy: "遠くに罠",
+        airOrbLight: "真下へ近い角度", airOrbMedium: "斜め下へ", airOrbHeavy: "浅い角度で遠くへ",
+        airWalkLight: "前へ消えて現れる", airWalkMedium: "上へ消えて現れる", airWalkHeavy: "相手の真上へ",
+        airDropLight: "真下の地面へ", airDropMedium: "前の地面へ", airDropHeavy: "後ろの地面へ",
+      },
+    };
+    // キャラごとのページの説明（なければソウマのもの）
+    const PAGE_TIPS4_CHAR = {
+      genma4: {
+        normal: "体力800の術使い。影手と足元の門は離れた所に門を開いて届く。ジャンプの頂上から押し続けると浮き、浮いている間は空中攻撃と空中の必殺技を何度でも出せる。前2回でワープ。",
+        special: "異空間弾は離れた所に開く門から出る。影渡りは消えて相手の前・裏・真上に現れる。闇柱は出だし無敵で、極は相手を縛って持ち上げ、叩きつける。呪縛陣は地面に罠を置き、踏んだ相手を縛る（1つまで）。",
+        air: "空中異空間弾は斜め下へ撃つ。空渡りは消えて前・上・相手の真上へ。影落としは地面へ現れる。百鬼門は発動中、ゲンマが倒れていても門が開き続けて球が出る。",
+      },
+      gou4: {
+        normal: "体力1300の投げの大男。張り手はリーチが長いが、腕にも攻撃が当たる。大張り手は出だしに1発だけ攻撃を受け止める（踏ん張り）。投げは掴める距離が広く、ダメージも大きい。",
+        special: "岩落としとつかみ上げは、ガードも投げ抜けもできないが、のけぞっている相手は掴めない。四股踏みの小・中は地上の相手に画面のどこでも当たる（跳んでいれば当たらない）。四股踏み・大はガードできない。",
+        air: "1回のジャンプで1回。方向なしと後ろは、空中の相手を掴んで一緒に落ちる空岩落とし。前と下は急降下の岩落。",
+      },
+    };
+    const PAGE_TIPS4 = {
+      normal: "つなぎ○の技は、当たるかガードされたら必殺技や強い方の通常技へつながる。空G＝空中ガードできるか。空中HIT＝跳んでいる相手に当てたときの落ち方。",
+      special: "天衝掌はどれも、出だしから当たり始めまで無敵。極が当たったら、ジャンプで追いかけて空中コンボ。退き払い・霞抜け・落雷踵は、退く間やられる範囲が後ろ半分になる。",
+      air: "1回のジャンプで1回。空中の弱・中が当たったあとにも出せる。空渡りは攻撃しないが、相手をすり抜けて終わると相手の方を向き、続けて空中攻撃を出せる。",
+    };
+    const counterLabel = (c) => (!c ? "−" : c.adv ? `有利+${c.adv}` : c.crumple ? "よろけ" : c.float ? "浮かせる" : c.down ? "長いダウン" : "−");
     const GUARD_LABEL = { mid: "上下どちらでも", high: "中段（立ち）", low: "下段（しゃがみ）", air: "立ちガード" };
-    const adv = (v) => (v === undefined || v === null ? "−" : v === "down" ? "ダウン" : v > 0 ? `+${v}` : String(v));
+    const adv = (v) => (v === undefined || v === null ? "−" : v === "down" ? "ダウン" : v === "launch" ? "浮かせ" : v > 0 ? `+${v}` : String(v));
+
+    // 4ボタンのキャラの技の表。part＝"normal"（通常技と投げ）・"special"（必殺技）・"air"（空中の必殺技）
+    function drawCharPage4(id, part, top) {
+      const c = CHARACTERS[id];
+      const x = 40;
+      const w = C.STAGE_WIDTH - 80;
+      const normal = part === "normal";
+      seal(x + 18, top + 16, 28, CHAR_SEAL[id] || "影");
+      text(c.name, x + 42, top + 17, 24, PAPER, "left", "bold", true);
+      text(`体力 ${c.health}　${CHAR_NOTE[id] || ""}`, x + 42 + 24 * c.name.length + 12, top + 18, 13, "#ffd8a0", "left", "normal");
+      const cols = [
+        { label: "出し方", x: x + 8, align: "left" },
+        { label: "技", x: x + 140, align: "left" },
+        { label: "発生", x: x + 292, align: "right" },
+        { label: "硬直", x: x + 346, align: "right" },
+        { label: "当てて", x: x + 400, align: "right" },
+        { label: "防がれて", x: x + 460, align: "right" },
+        { label: "ダメージ", x: x + 520, align: "right" },
+        { label: normal ? "つなぎ" : "防ぎ方", x: x + 550, align: "center" },
+        { label: "空G", x: x + 592, align: "center" },
+        { label: "空中HIT", x: x + 640, align: "center" },
+        { label: "カウンター", x: x + 702, align: "center" },
+        { label: "役割", x: x + 744, align: "left" },
+      ];
+      const ty = top + 44;
+      inkPanel(x, ty, w, 24, 0.85);
+      cols.forEach((col) => text(col.label, col.x, ty + 12, 11, "#ffcf6b", col.align, "bold"));
+      const rowH = 24;
+      const rows = normal
+        ? MOVE_ORDER4
+        : part === "air"
+          ? SPECIAL_ORDER4.filter(([dir]) => dir !== "back").map(([dir, power, how]) => [c.airSpecials[c.specials[dir]] + power, how])
+          : SPECIAL_ORDER4.map(([dir, power, how]) => [c.specials[dir] + power, how]);
+      let y = ty + 26;
+      rows.forEach(([key, how], r) => {
+        const m = c.moves[key];
+        // 必殺技は3つずつ（弱中強）で、下地の濃さを変える
+        const isSuper = m.kind === "super";
+        ctx.fillStyle = isSuper ? "rgba(196, 44, 30, 0.35)" : !normal && Math.floor(r / 3) % 2 ? "rgba(70, 30, 24, 0.6)" : "rgba(12, 6, 10, 0.55)";
+        ctx.fillRect(x, y, w, rowH - 2);
+        const cy = y + rowH / 2 - 1;
+        keyLine(how, x + 8, cy, 11);
+        const isThrow = m.kind === "throw" || !m.damage; // 投げと、攻撃しない技（空渡り）
+        const chain = isSuper ? `${m.cost}本` : m.airChain ? "○" : key === "airMedium" ? "必殺" : key.startsWith("air") || isThrow ? "−" : m.noCancel ? "×" : "○";
+        const vals = [
+          m.name,
+          m.echo ? "−" : `${m.startup}F`,
+          m.echo ? "−" : m.airTotal ? `計${m.airTotal}F` : m.recovery === null ? (m.landingLag ? `着地${m.landingLag}F` : "着地") : `${m.recovery}F`,
+          isThrow ? "−" : adv(m.hitAdv),
+          isThrow ? "−" : adv(m.blockAdv),
+          m.damage ? String(m.damage) : "−",
+          normal ? chain : isThrow ? "−" : { mid: "上下", low: "下段", high: "中段", air: "立ち" }[m.guard],
+          isThrow ? "−" : m.airBlock === false ? "×" : "○",
+          isThrow ? "−" : m.airHit === "stand" ? "立ち" : "ダウン",
+          counterLabel(m.counter),
+          (MOVE_ROLE[id] || {})[key] || "",
+        ];
+        vals.forEach((v, k) => {
+          const col = cols[k + 1];
+          let color = "rgba(243,234,216,0.9)";
+          if ((k === 3 || k === 4) && /^[+]/.test(v)) color = "#8fe08a";
+          if (((k === 3 || k === 4) && /^-/.test(v)) || v === "×") color = "#ff9a7a";
+          if (k === 10) color = "#ffd8a0";
+          text(v, col.x, cy, k === 0 ? 13 : k === 10 ? 11 : 12, color, col.align, k === 0 ? "bold" : "normal", k === 0);
+        });
+        y += rowH;
+      });
+      wrapText((PAGE_TIPS4_CHAR[id] || PAGE_TIPS4)[part], x + 4, y + 18, w - 8, 13, "#ffd8a0", 19);
+    }
 
     function drawCharPage(id, top) {
       const c = CHARACTERS[id];
@@ -2594,13 +3472,13 @@
         const name = m.name + (key === "super" ? "（ゲージ技）" : "");
         const vals = [
           name,
-          (m.buff || m.clone) ? "−" : `${m.startup}F`,
-          (m.buff || m.clone) || m.projectile ? "−" : `${m.active}F`,
+          (m.buff || m.clone || m.echo) ? "−" : `${m.startup}F`,
+          (m.buff || m.clone || m.echo) || m.projectile ? "−" : `${m.active}F`,
           m.recovery === null ? "着地まで" : `${m.recovery}F`,
-          isThrow || (m.buff || m.clone) ? "−" : adv(m.hitAdv),
-          isThrow || (m.buff || m.clone) ? "−" : adv(m.blockAdv),
+          isThrow || (m.buff || m.clone || m.echo) ? "−" : adv(m.hitAdv),
+          isThrow || (m.buff || m.clone || m.echo) ? "−" : adv(m.blockAdv),
           m.damage ? String(m.damage) : "−",
-          isThrow ? (m.noTech ? "投げ抜け不可" : "投げ抜け") : (m.buff || m.clone) ? "−" : GUARD_LABEL[m.guard] || "",
+          isThrow ? (m.noTech ? "投げ抜け不可" : "投げ抜け") : (m.buff || m.clone || m.echo) ? "−" : GUARD_LABEL[m.guard] || "",
         ];
         vals.forEach((v, k) => {
           const col = cols[k + 1];
@@ -2615,24 +3493,19 @@
     }
 
     function drawKeysPage(top) {
-      const w = 420;
-      const x = (C.STAGE_WIDTH - w) / 2;
-      KC.ACTIONS.forEach((a, r) => {
-        const y = top + 8 + r * 38;
-        inkPanel(x, y, w, 34, 0.55);
-        text(a.label, x + 16, y + 17, 17, PAPER, "left", "bold", true);
-        const label = KC.keyLabel(bindings[a.id]);
-        setFont(15, "bold", false);
-        keyChip(label, x + w - 16 - Math.max(24, ctx.measureText(label).width + 13.5), y + 17, 15);
+      keyColumns(top + 8, 32, 3, (a, r, x, y, w, h) => {
+        inkPanel(x, y, w, h, 0.55);
+        keyRow(a, x, y, w, h, PAPER, false, 0);
       });
-      const by = top + 8 + KC.ACTIONS.length * 38 + 8;
-      menuRow(x, by, w, 38, true);
+      const w = 420;
+      const by = top + 8 + 14 + (KC.ACTIONS.length - KC.BASIC) * 35 + 8;
+      menuRow((C.STAGE_WIDTH - w) / 2, by, w, 38, true);
       text("Enter：キーを変える", C.STAGE_WIDTH / 2, by + 20, 18, PAPER, "center", "bold", true);
     }
 
     // 資料のページ。隠しキャラのページは解禁してから出す
     let unlocked = false;
-    const libraryPages = () => LIBRARY_PAGES.filter((pg) => !pg.char || !CHARACTERS[pg.char].hidden || unlocked);
+    const libraryPages = () => LIBRARY_PAGES.filter((pg) => !pg.char || (SF.characters.roster.active.includes(pg.char) && (!CHARACTERS[pg.char].hidden || unlocked)));
 
     function drawLibrary(page, tick) {
       drawBackground();
@@ -2652,7 +3525,8 @@
         tx += widths[k] + 4;
       });
       const pg = pages[page];
-      if (pg.char) drawCharPage(pg.char, 92);
+      if (pg.part) drawCharPage4(pg.char, pg.part, 92);
+      else if (pg.char) drawCharPage(pg.char, 92);
       else if (pg.keys) drawKeysPage(92);
       else {
         const x = 90;
@@ -2711,7 +3585,24 @@
           ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(0.65, state.superFreeze * 0.05)})`;
           ctx.fillRect(0, 0, C.STAGE_WIDTH, C.STAGE_HEIGHT);
         }
+        // キャンセルで止まっている間：少しだけ暗くして、使った側の勢いの向きを矢印で出す
+        if (state.cancelFreeze > 0) {
+          ctx.fillStyle = `rgba(6, 14, 34, ${Math.min(0.4, state.cancelFreeze * 0.06)})`;
+          ctx.fillRect(0, 0, C.STAGE_WIDTH, C.STAGE_HEIGHT);
+        }
         const order = state.superFreeze > 0 && state.superOwner >= 0 ? [1 - state.superOwner, state.superOwner] : [0, 1];
+        // 影重ね（ソウマ）の影：本人より先に、透けて描く。立ち止まっているときも見えるように、少し後ろへずらす（当たる場所は変わらない）
+        order.forEach((i) => {
+          const e = state.fighters[i].echo;
+          const c = e && e.now;
+          if (!c) return;
+          const back = 14 * Math.max(0, c.move ? 1 - c.moveFrame / 4 : 1);
+          ctx.save();
+          ctx.translate(-c.facing * back, 0);
+          ctx.globalAlpha = e.timer < 60 && e.timer % 8 < 4 ? 0.2 : 0.5; // 消える前は点滅
+          drawFighter(c, i, state);
+          ctx.restore();
+        });
         // 分身（カゲ）は本人より先に、少し透けて描く
         order.forEach((i) => {
           const c = state.fighters[i].clone;
@@ -2746,6 +3637,7 @@
         drawProjectiles(state);
         if (info.showBoxes) drawBoxes(state);
         drawEffects(state);
+        drawCancelAim(state);
         drawHud(state, info.sideLabels);
         state.fighters.forEach((f, i) => drawGauge(state, f, i));
         drawCombo(state);

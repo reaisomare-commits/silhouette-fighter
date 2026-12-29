@@ -352,6 +352,247 @@
         super: { name: "分身", kind: "special", startup: 1, active: 0, recovery: 20, hitAdv: 0, blockAdv: 0, damage: 0, guard: "mid", hitbox: null, push: 0, clone: true },
       },
     },
+    // ソウマ（蒼真）：4ボタン操作（弱・中・強＋必殺技）で作り直した最初のキャラ。飛び道具・踏み込み・対空がそろった標準型の体術使い。
+    //   buttons: 4 のキャラは、必殺技ボタン＋弱・中・強で必殺技。そのとき押している方向で種類が変わる（specials）。
+    //     技の名前は「種類＋強さ」（方向なし＋弱＝shotLight）。投げは弱＋中
+    //   技の数字（4ボタンのキャラだけが使うもの）：
+    //   noCancel: 必殺技や次の通常技につなげられない
+    //   airBlock: false なら空中ガードできない
+    //   airHit: 空中の相手に当てたとき "stand"＝立ったまま着地する、"down"＝落ちてダウン
+    //   counter: 相手が技を出している最中（出だし〜当たる時間）に当てたとき（カウンターヒット）
+    //     adv＝有利が増えるフレーム、crumple＝よろけ（この有利フレームになる。連続技が入る）、
+    //     float＝浮かせる（上への速さ。落ちるまでにもう1発当たる）、down＝ダウンの時間が増えるフレーム
+    //   airChain: 空中の弱。当たるかガードされたら、もう一度弱（1回のジャンプで airChain 発まで）か、空中の中・強が出せる
+    //   launch・juggle: 当たると上への速さ launch で浮かせ、落ちるまでに juggle 発まで当たる。jumpCancel: 当たったらジャンプで追いかけられる
+    //   空中の必殺技：stall＝出る前は空中で止まる（"stop"。"drift" は横の速さを残す）、fly＝真横に進む、lift＝当たり始めに上へ伸びる、
+    //     dive＝斜め下へ飛び込む、airTotal＝空中で終わってまた動ける、pass＝相手をすり抜ける
+    //   fall: ダウンする技の倒れ方。"slow"＝ゆっくり落ちる、なし＝地面で1回はねる（どちらも、浮いている間に少し当たり判定が残る）
+    //   retreat: 出だしに下がる動き、low: 姿勢が低い（しゃがみと同じ高さ）
+    //   carry: 当てた相手を push 運び、自分は後ろについて行く、swap: 当てた相手と位置が入れ替わる
+    soma: {
+      name: "ソウマ",
+      buttons: 4,
+      width: 54,
+      height: 158,
+      crouchHeight: 100,
+      walkForward: 3.2,
+      walkBack: 2.5,
+      jumpVelocity: 14.4,
+      jumpForward: 4.4,
+      gravity: 0.8,
+      landingLag: 3,
+      forwardDash: { type: "step", frames: 15, speed: 6.2, recovery: 4 }, // 約93ピクセル
+      backDash: { frames: 13, speed: 5.4, recovery: 11, invincible: 8 }, // 約70ピクセル
+      health: 1000,
+      lightChainMax: 2, // 弱は2回までつながる。そのあと 弱 → 中 → 強、弱・中 → 必殺技
+      specials: { neutral: "shot", forward: "rush", down: "rise", back: "feint" }, // 必殺技ボタンと一緒に押す方向 → 種類（斜め下は「下」）
+      airSpecials: { shot: "airShot", rush: "airRush", rise: "airRise", feint: "airShot" }, // 空中で押したときに出る種類
+      moves: {
+        standLight: { name: "掌打", startup: 5, active: 2, recovery: 9, hitAdv: 4, blockAdv: 2, damage: 30, guard: "mid", hitbox: { x1: 15, x2: 66, y1: 90, y2: 128 }, push: 14, airHit: "stand", counter: { adv: 4 } },
+        standMedium: { name: "前蹴り", startup: 8, active: 3, recovery: 15, hitAdv: 4, blockAdv: -2, damage: 60, guard: "mid", hitbox: { x1: 15, x2: 88, y1: 60, y2: 102 }, push: 18, airHit: "stand", counter: { adv: 6 } },
+        standHeavy: { name: "回し蹴り", startup: 12, active: 3, recovery: 22, hitAdv: 2, blockAdv: -7, damage: 95, guard: "mid", hitbox: { x1: 15, x2: 104, y1: 78, y2: 126 }, push: 24, noCancel: true, airBlock: false, airHit: "down", counter: { crumple: 24 } },
+        crouchLight: { name: "足先蹴り", startup: 5, active: 2, recovery: 9, hitAdv: 3, blockAdv: 1, damage: 25, guard: "low", hitbox: { x1: 15, x2: 70, y1: 0, y2: 30 }, push: 14, airHit: "stand", counter: { adv: 4 } },
+        crouchMedium: { name: "すね払い", startup: 8, active: 3, recovery: 16, hitAdv: 3, blockAdv: -4, damage: 55, guard: "low", hitbox: { x1: 15, x2: 94, y1: 0, y2: 32 }, push: 18, airHit: "down", counter: { adv: 6 } },
+        crouchHeavy: { name: "地回し", startup: 11, active: 3, recovery: 25, hitAdv: "down", blockAdv: -12, damage: 85, guard: "low", hitbox: { x1: 15, x2: 102, y1: 0, y2: 32 }, push: 22, noCancel: true, airBlock: false, fall: "slow", airHit: "down", counter: { down: 20 } },
+        // 空中：弱＝速い（弱へ3発まで）、中＝上の相手を落とす、強＝飛び込み。どれも足元より下には当たらない
+        airLight: { name: "跳び膝", startup: 4, active: 8, recovery: null, hitAdv: 9, blockAdv: 4, damage: 30, guard: "air", hitbox: { x1: -5, x2: 48, y1: 18, y2: 64 }, push: 6, airChain: 3, airHit: "stand", counter: { adv: 4 } },
+        airMedium: { name: "昇り蹴り", startup: 6, active: 6, recovery: null, hitAdv: 8, blockAdv: 1, damage: 60, guard: "air", hitbox: { x1: -5, x2: 68, y1: 56, y2: 152 }, push: 12, airHit: "down", counter: { float: 9 } },
+        airHeavy: { name: "落とし蹴り", startup: 9, active: 7, recovery: null, hitAdv: 13, blockAdv: 5, damage: 85, guard: "air", hitbox: { x1: 0, x2: 76, y1: 4, y2: 50 }, push: 14, airHit: "down", counter: { adv: 8 } },
+        // 方向なし：環気。輪の形の衝撃波（画面に1つまで）。強いボタンほど速い
+        shotLight: { name: "環気・緩", kind: "special", startup: 14, active: 1, recovery: 28, hitAdv: 3, blockAdv: -4, damage: 60, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 60, y1: 75, y2: 120 }, push: 14, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 3.8, width: 30, height: 46, spawnX: 60, y: 94 } },
+        shotMedium: { name: "環気", kind: "special", startup: 14, active: 1, recovery: 28, hitAdv: 3, blockAdv: -6, damage: 65, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 60, y1: 75, y2: 120 }, push: 14, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 6.5, width: 30, height: 46, spawnX: 60, y: 94 } },
+        shotHeavy: { name: "環気・迅", kind: "special", startup: 14, active: 1, recovery: 30, hitAdv: 3, blockAdv: -8, damage: 70, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 60, y1: 75, y2: 120 }, push: 14, airHit: "down", counter: { adv: 6 }, projectile: { speed: 10.5, width: 30, height: 46, spawnX: 60, y: 94 } },
+        // 前：踏雷肘。弱＝防がれても有利な牽制、中＝相手を端へ運ぶ、強＝当てると位置が入れ替わる（中・強は防がれると反撃される）
+        rushLight: { name: "踏雷肘・刻", kind: "special", startup: 14, active: 3, recovery: 14, hitAdv: 5, blockAdv: 2, damage: 60, guard: "mid", hitbox: { x1: 10, x2: 68, y1: 65, y2: 122 }, push: 22, lunge: { from: 7, to: 14, speed: 7 }, airHit: "stand", counter: { adv: 8 } },
+        rushMedium: { name: "踏雷肘・運", kind: "special", startup: 16, active: 4, recovery: 24, hitAdv: "down", blockAdv: -11, damage: 90, guard: "mid", hitbox: { x1: 10, x2: 68, y1: 65, y2: 122 }, push: 16, lunge: { from: 7, to: 17, speed: 10 }, carry: { push: 190 }, fall: "slow", airHit: "down", counter: { down: 15 } },
+        rushHeavy: { name: "踏雷肘・転", kind: "special", startup: 20, active: 4, recovery: 26, hitAdv: "down", blockAdv: -15, damage: 100, guard: "mid", hitbox: { x1: 10, x2: 68, y1: 65, y2: 122 }, push: 16, lunge: { from: 8, to: 21, speed: 11 }, swap: true, airBlock: false, airHit: "down", counter: { crumple: 22 } },
+        // 下：天衝掌。全部、出だしから当たり始めまで無敵。弱＝速い、中＝前へ出て遠めの跳びを落とす、強＝遅いが中攻撃からつながり、高く浮かせる（当たったらジャンプで追いかけて空中コンボ）
+        riseLight: { name: "天衝掌・払", kind: "special", startup: 5, active: 5, recovery: 21, hitAdv: 0, blockAdv: -12, damage: 75, guard: "mid", hitbox: { x1: -12, x2: 54, y1: 70, y2: 200 }, hurtExtend: { x1: 0, x2: 40, y1: 60, y2: 140 }, push: 18, emergeInvincible: 6, airBlock: false, airHit: "stand", counter: { float: 14.5 } },
+        riseMedium: { name: "天衝掌・追", kind: "special", startup: 8, active: 6, recovery: 28, hitAdv: "down", blockAdv: -18, damage: 100, guard: "mid", hitbox: { x1: 0, x2: 84, y1: 75, y2: 232 }, hurtExtend: { x1: 0, x2: 60, y1: 60, y2: 158 }, push: 18, lunge: { from: 3, to: 12, speed: 9 }, emergeInvincible: 9, airBlock: false, fall: "slow", airHit: "down", counter: { down: 15 } },
+        riseHeavy: { name: "天衝掌・極", kind: "special", startup: 16, active: 6, recovery: 36, hitAdv: "launch", blockAdv: -30, damage: 100, guard: "mid", hitbox: { x1: -12, x2: 64, y1: 50, y2: 240 }, hurtExtend: { x1: 0, x2: 45, y1: 60, y2: 158 }, push: 18, emergeInvincible: 17, airBlock: false, airHit: "down", counter: { down: 20 }, lunge: { from: 9, to: 16, speed: 4 }, launch: 15, juggle: 4, jumpCancel: true },
+        // 後ろ：退いてから返す技。退いている間は、やられる範囲が体の後ろ半分だけになる。弱＝下がって下段、中＝飛び道具をすり抜けて踏み込む、強＝中段（立ちガードだけで防げる）
+        feintLight: { name: "退き払い", kind: "special", startup: 19, active: 3, recovery: 20, hitAdv: 3, blockAdv: -5, damage: 60, guard: "low", hitbox: { x1: 15, x2: 94, y1: 0, y2: 32 }, push: 18, low: true, retreat: { from: 1, to: 11, speed: 6 }, lunge: { from: 14, to: 20, speed: 7 }, airHit: "stand", counter: { adv: 8 } },
+        feintMedium: { name: "霞抜け", kind: "special", startup: 24, active: 3, recovery: 22, hitAdv: 2, blockAdv: -8, damage: 75, guard: "mid", hitbox: { x1: 15, x2: 70, y1: 80, y2: 130 }, push: 20, retreat: { from: 1, to: 8, speed: 5 }, lunge: { from: 10, to: 24, speed: 10 }, projectileInvincible: 24, airHit: "down", counter: { crumple: 20 } },
+        feintHeavy: { name: "落雷踵", kind: "special", startup: 26, active: 3, recovery: 22, hitAdv: 2, blockAdv: -8, damage: 85, guard: "high", hitbox: { x1: 10, x2: 82, y1: 40, y2: 150 }, push: 18, retreat: { from: 1, to: 11, speed: 4 }, lunge: { from: 15, to: 26, speed: 7 }, airBlock: false, airHit: "down", counter: { crumple: 22 } },
+        // ---- 空中の必殺技（1回のジャンプで1回。後ろ＋必殺技は方向なしと同じ） ----
+        // 方向なし：斜め下へ撃つ。弱＝急な角度、中＝45度くらい、強＝浅い角度で遠くまで
+        airShotLight: { name: "空環気・落", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 55, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 45, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 3.8, fall: 7.2, width: 34, height: 34, spawnX: 34, y: 50 } },
+        airShotMedium: { name: "空環気", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 60, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 45, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 6, fall: 5.6, width: 34, height: 34, spawnX: 40, y: 58 } },
+        airShotHeavy: { name: "空環気・遠", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 65, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 45, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 8, fall: 3.3, width: 34, height: 34, spawnX: 46, y: 66 } },
+        // 前：弱＝攻撃しないで素早く真横へ（相手をすり抜けて裏に回れる。終わると相手の方を向き、空中攻撃を出せる）、中＝真横に突進、強＝斜め下へ突進
+        airRushLight: { name: "空渡り", kind: "special", startup: 3, active: 0, recovery: null, damage: 0, guard: "mid", hitbox: null, push: 0, fly: { from: 3, to: 12, speed: 15 }, airTotal: 14, pass: true },
+        airRushMedium: { name: "空雷肘・運", kind: "special", startup: 14, active: 7, recovery: null, hitAdv: "down", blockAdv: -10, damage: 80, guard: "mid", hitbox: { x1: 5, x2: 66, y1: 55, y2: 115 }, push: 14, fly: { from: 8, to: 20, speed: 11 }, landingLag: 14, carry: { push: 150 }, fall: "slow", airHit: "down", counter: { down: 15 } },
+        airRushHeavy: { name: "空雷肘・墜", kind: "special", startup: 13, active: 60, recovery: null, hitAdv: "down", blockAdv: -12, damage: 90, guard: "air", hitbox: { x1: 0, x2: 64, y1: 0, y2: 72 }, push: 16, stall: "stop", dive: { forward: 9, fall: 9 }, landingLag: 18, airBlock: false, airHit: "down", counter: { down: 15 } },
+        // 下：空中の対空。どれも出だしから当たり始めまで無敵で、上へ伸びる。外すと着地の隙が大きい
+        airRiseLight: { name: "空衝掌・払", kind: "special", startup: 5, active: 6, recovery: null, hitAdv: "down", blockAdv: -14, damage: 70, guard: "mid", hitbox: { x1: -12, x2: 54, y1: 50, y2: 190 }, push: 14, stall: "stop", lift: { up: 5, forward: 1 }, emergeInvincible: 6, landingLag: 16, airBlock: false, airHit: "down", counter: { down: 10 } },
+        airRiseMedium: { name: "空衝掌・追", kind: "special", startup: 7, active: 7, recovery: null, hitAdv: "down", blockAdv: -18, damage: 85, guard: "mid", hitbox: { x1: 0, x2: 78, y1: 50, y2: 205 }, push: 14, stall: "stop", lift: { up: 7, forward: 5 }, emergeInvincible: 8, landingLag: 20, airBlock: false, airHit: "down", counter: { down: 15 } },
+        airRiseHeavy: { name: "空衝掌・極", kind: "special", startup: 10, active: 9, recovery: null, hitAdv: "down", blockAdv: -26, damage: 110, guard: "mid", hitbox: { x1: -12, x2: 64, y1: 40, y2: 220 }, push: 14, stall: "stop", lift: { up: 11, forward: 1.5 }, emergeInvincible: 11, landingLag: 26, airBlock: false, airHit: "down", counter: { down: 20 } },
+        throw: { name: "巻き投げ", kind: "throw", startup: 5, active: 2, recovery: 22, damage: 120, hitbox: { x1: 0, x2: 52, y1: 0, y2: 150 }, fall: "slow", toss: { up: 6.6, forward: 1.6 } },
+        // ---- ゲージ技（地上だけ）。hits＝何フレーム目に何ダメージの攻撃が当たるか。最後の1発で blow の速さで吹き飛ばす。minRate＝コンボ補正でこれより下がらない（%） ----
+        // 1ゲージ：出だしが無敵の、連続技の締め・切り返し
+        super1: { name: "重環掌", kind: "super", cost: 1, freeze: 24, startup: 7, active: 22, recovery: 28, hitAdv: "down", blockAdv: -22, damage: 210, guard: "mid", hitbox: { x1: 0, x2: 96, y1: 40, y2: 150 }, push: 20, lunge: { from: 3, to: 26, speed: 6 }, emergeInvincible: 28, airBlock: false, airHit: "down", hits: [{ at: 7, damage: 50 }, { at: 16, damage: 50 }, { at: 25, damage: 110 }], minRate: 30, blow: { up: 8, forward: 7 } },
+        // 3ゲージ：自分を強化する。少し遅れて同じ動きをする影（数字は BATTLE.echo）が付く。暗転が終わればすぐ動ける
+        super3: { name: "影重ね", kind: "super", cost: 3, freeze: 40, startup: 1, active: 1, recovery: 0, hitAdv: 0, blockAdv: 0, damage: 0, guard: "mid", hitbox: null, push: 0, echo: true },
+        // バースト（共通）：のけぞり・ダウンから出す。ダメージはなく、area に入った相手を吹き飛ばす。
+        //   無敵は invincible フレーム目まで。ガードされると、相手は blockStun フレームで動けるので反撃される。ゲージ技を受けている間は出せず、ゲージ技を出している相手には効かない。
+        //   発生は、弱攻撃を当てた側が次を出さずに待てばガードが間に合い、中・強攻撃や連続技の続きを出していると当たる長さ
+        burst: { name: "バースト", kind: "burst", cost: 2, startup: 16, active: 6, recovery: 22, invincible: 21, blockStun: 12, damage: 0, guard: "mid", hitbox: null, area: { x1: -130, x2: 130, y1: -60, y2: 220 }, blow: { up: 9, forward: 10 } },
+      },
+    },
+    // ゴウ（4ボタンで作り直した版）：近づいて投げる大男。飛び道具はなく、投げが4種類（ふつう・コマンド投げ・対空投げ・空中投げ）。
+    //   コマンド投げ（grab）と対空投げ（lift）はガードも投げ抜けもできないが、のけぞっている相手は掴めない（連続技には入らない）
+    //   unblockable: true はガードできない打撃。hitstunGrab: true は、のけぞっている相手も掴む投げ（大地落とし）
+    //   kongoArmor: true の技は、3ゲージ技「金剛」の間だけ、出だしから発生の直前まで1発受け止める（踏ん張り）
+    //   airSlam: true は空中で掴んで、一緒に落ちて叩きつける投げ。leap: true は掴んだら高く跳んで叩きつける投げ
+    gou4: {
+      name: "ゴウ",
+      buttons: 4,
+      look: "gou", // 見た目は前のゴウと同じ体で描く
+      width: 70,
+      height: 185,
+      crouchHeight: 120,
+      walkForward: 2.2,
+      walkBack: 1.8,
+      jumpVelocity: 13.6,
+      jumpForward: 3.5,
+      gravity: 0.8,
+      landingLag: 5,
+      // 踏み込み（約58ピクセル）。踏み込んでいる間は飛び道具に当たらない
+      forwardDash: { type: "step", frames: 14, speed: 4.15, recovery: 8, invincible: 14, projectileInvincible: 14, cancelAny: true, cancelScale: 50 }, // ver 0.17.0：14Fすべて無敵、いつでもキャンセル（踏み込みをもう一度は不可）、キャンセルから出した技は補正50%から
+      backDash: { frames: 14, speed: 5.2, recovery: 12, invincible: 14 }, // 約73ピクセル。ver 0.17.0：前は 10F・約46ピクセル・無敵6F（SC4を見てから44で避けられるように）
+      health: 1300,
+      lightChainMax: 1,
+      specials: { neutral: "grab", forward: "rush", down: "lift", back: "stomp" },
+      airSpecials: { grab: "airGrab", rush: "airDive", lift: "airDive", stomp: "airGrab" },
+      moves: {
+        // 張り手：弱なのにリーチが長い。そのかわり腕のやられる範囲も同じだけ前に出る
+        standLight: { name: "張り手", startup: 8, active: 3, recovery: 11, hitAdv: 4, blockAdv: -1, damage: 45, guard: "mid", hitbox: { x1: 20, x2: 120, y1: 95, y2: 135 }, hurtExtend: { x1: 0, x2: 120, y1: 95, y2: 150 }, push: 20, airHit: "stand", counter: { adv: 4 } },
+        standMedium: { name: "頭突き", startup: 12, active: 3, recovery: 16, hitAdv: 3, blockAdv: -3, damage: 75, guard: "mid", hitbox: { x1: 20, x2: 78, y1: 120, y2: 180 }, push: 18, airHit: "stand", kongoArmor: true, counter: { crumple: 20 } },
+        // 大張り手：出だしから発生の2F前まで1発だけ受け止める（踏ん張り）
+        standHeavy: { name: "大張り手", startup: 21, active: 4, recovery: 24, hitAdv: 2, blockAdv: -8, damage: 120, guard: "mid", hitbox: { x1: 25, x2: 125, y1: 80, y2: 140 }, push: 30, armor: { from: 1, to: 19 }, noCancel: true, airBlock: false, airHit: "down", counter: { crumple: 26 } },
+        crouchLight: { name: "すね蹴り", startup: 8, active: 2, recovery: 12, hitAdv: 3, blockAdv: -2, damage: 35, guard: "low", hitbox: { x1: 20, x2: 92, y1: 0, y2: 35 }, push: 16, airHit: "stand", counter: { adv: 4 } },
+        crouchMedium: { name: "膝払い", startup: 12, active: 3, recovery: 18, hitAdv: 2, blockAdv: -5, damage: 65, guard: "low", hitbox: { x1: 20, x2: 108, y1: 0, y2: 38 }, push: 18, airHit: "down", counter: { adv: 6 } },
+        crouchHeavy: { name: "大足払い", startup: 16, active: 3, recovery: 26, hitAdv: "down", blockAdv: -13, damage: 95, guard: "low", hitbox: { x1: 20, x2: 118, y1: 0, y2: 34 }, push: 22, noCancel: true, airBlock: false, fall: "slow", airHit: "down", counter: { down: 20 } },
+        // 空中：弱＝速い（弱へ2発まで）、中＝上の相手を落とす、強＝飛び込み。どれも足元より下には当たらない
+        airLight: { name: "肘落とし", startup: 6, active: 6, recovery: null, hitAdv: 9, blockAdv: 3, damage: 40, guard: "air", hitbox: { x1: 0, x2: 62, y1: 10, y2: 62 }, push: 8, airChain: 2, airHit: "stand", counter: { adv: 4 } },
+        airMedium: { name: "頭上げ", startup: 7, active: 5, recovery: null, hitAdv: 7, blockAdv: 0, damage: 65, guard: "air", hitbox: { x1: -10, x2: 64, y1: 70, y2: 175 }, push: 12, airHit: "down", counter: { float: 9 } },
+        airHeavy: { name: "ボディプレス", startup: 10, active: 8, recovery: null, hitAdv: 10, blockAdv: 4, damage: 105, guard: "air", hitbox: { x1: -20, x2: 76, y1: 4, y2: 52 }, push: 14, airHit: "down", counter: { adv: 8 } },
+        // ---- 必殺技 ----
+        // 方向なし：岩落とし（コマンド投げ）。強いボタンほど遠くまで掴むが遅く、空振りの隙が大きい
+        grabLight: { name: "岩落とし・小", kind: "throw", noTech: true, startup: 5, active: 2, recovery: 34, damage: 210, hitbox: { x1: 0, x2: 70, y1: 0, y2: 175 }, hurtExtend: { x1: 0, x2: 45, y1: 70, y2: 150 }, hold: 22, finish: 26, fall: "slow", toss: { up: 4, forward: 1 } },
+        grabMedium: { name: "岩落とし", kind: "throw", noTech: true, startup: 8, active: 2, recovery: 40, damage: 240, hitbox: { x1: 0, x2: 85, y1: 0, y2: 175 }, hurtExtend: { x1: 0, x2: 50, y1: 70, y2: 150 }, hold: 24, finish: 28, fall: "slow", toss: { up: 4, forward: 1 } },
+        grabHeavy: { name: "岩落とし・大", kind: "throw", noTech: true, startup: 12, active: 3, recovery: 48, damage: 270, hitbox: { x1: 0, x2: 80, y1: 0, y2: 175 }, hurtExtend: { x1: 0, x2: 55, y1: 70, y2: 150 }, lunge: { from: 4, to: 12, speed: 4 }, hold: 26, finish: 30, fall: "slow", toss: { up: 4, forward: 1 } },
+        // 前：ぶちかまし。弱＝飛び道具をすり抜ける、中＝運ぶ、強＝1発だけ受け止めて、当たると大きくよろけさせる
+        rushLight: { name: "ぶちかまし・弾", kind: "special", startup: 16, active: 4, recovery: 18, hitAdv: 2, blockAdv: -6, damage: 80, guard: "mid", hitbox: { x1: 10, x2: 80, y1: 60, y2: 150 }, push: 22, lunge: { from: 6, to: 18, speed: 7 }, projectileInvincible: 19, airHit: "stand", counter: { adv: 8 } },
+        rushMedium: { name: "ぶちかまし・運", kind: "special", startup: 18, active: 4, recovery: 26, hitAdv: "down", blockAdv: -10, damage: 100, guard: "mid", hitbox: { x1: 10, x2: 80, y1: 60, y2: 150 }, push: 16, lunge: { from: 6, to: 21, speed: 10 }, carry: { push: 190 }, fall: "slow", airHit: "down", kongoArmor: true, counter: { down: 15 } },
+        rushHeavy: { name: "ぶちかまし・堅", kind: "special", startup: 22, active: 4, recovery: 26, hitAdv: 22, blockAdv: -12, damage: 120, guard: "mid", hitbox: { x1: 10, x2: 84, y1: 60, y2: 155 }, push: 14, lunge: { from: 10, to: 25, speed: 8 }, armor: { from: 1, to: 20 }, airBlock: false, airHit: "down", counter: { crumple: 30 } },
+        // 下：つかみ上げ（対空投げ）。頭の上の空中の相手だけを掴む。出だしは空中の相手の攻撃が当たらない
+        liftLight: { name: "つかみ上げ・速", kind: "throw", noTech: true, antiAir: true, startup: 4, active: 7, recovery: 28, damage: 180, hitbox: { x1: -20, x2: 70, y1: 100, y2: 280 }, hurtExtend: { x1: 0, x2: 40, y1: 110, y2: 200 }, airInvincible: 10, hold: 20, finish: 24, fall: "slow", toss: { up: 4, forward: 1 } },
+        liftMedium: { name: "つかみ上げ", kind: "throw", noTech: true, antiAir: true, startup: 6, active: 8, recovery: 32, damage: 200, hitbox: { x1: 0, x2: 120, y1: 90, y2: 270 }, hurtExtend: { x1: 0, x2: 50, y1: 110, y2: 200 }, airInvincible: 12, hold: 20, finish: 24, fall: "slow", toss: { up: 4, forward: 1 } },
+        liftHeavy: { name: "つかみ上げ・跳", kind: "throw", noTech: true, antiAir: true, startup: 8, active: 10, recovery: 40, damage: 220, hitbox: { x1: -20, x2: 90, y1: 150, y2: 360 }, hurtExtend: { x1: 0, x2: 50, y1: 110, y2: 230 }, airInvincible: 16, hold: 24, finish: 26, fall: "slow", toss: { up: 4, forward: 1 } },
+        // 後ろ：四股踏み。弱・中は地面を揺らし、地上の相手には画面のどこでも当たる（shockwave。跳んでいれば当たらない）。強は足元だけで、ガードできない
+        stompLight: { name: "四股踏み・小", kind: "special", startup: 20, active: 3, recovery: 22, hitAdv: 8, blockAdv: -6, damage: 50, guard: "mid", hitbox: { x1: 10, x2: 125, y1: 0, y2: 25 }, shockwave: true, push: 10, noCancel: true, airHit: "stand", counter: { adv: 6 } },
+        stompMedium: { name: "四股踏み", kind: "special", startup: 24, active: 4, recovery: 30, hitAdv: "down", blockAdv: -14, damage: 100, guard: "mid", hitbox: { x1: 10, x2: 125, y1: 0, y2: 25 }, shockwave: true, push: 24, noCancel: true, fall: "slow", airHit: "down", counter: { down: 15 } },
+        stompHeavy: { name: "四股踏み・大", kind: "special", unblockable: true, groundOnly: true, startup: 34, active: 4, recovery: 30, hitAdv: "down", blockAdv: 0, damage: 110, guard: "mid", hitbox: { x1: 0, x2: 100, y1: 0, y2: 40 }, push: 10, noCancel: true, airBlock: false, airHit: "down", counter: { adv: 8 } },
+        // ---- 空中の必殺技（1回のジャンプで1回）。方向なし・後ろ＝空中投げ、前・下＝急降下 ----
+        airGrabLight: { name: "空岩落とし・小", kind: "throw", noTech: true, antiAir: true, airSlam: true, startup: 5, active: 4, recovery: null, damage: 170, hitbox: { x1: 0, x2: 62, y1: 20, y2: 150 }, landingLag: 14, hold: 18, finish: 20, fall: "slow", toss: { up: 4, forward: 1 } },
+        airGrabMedium: { name: "空岩落とし", kind: "throw", noTech: true, antiAir: true, airSlam: true, startup: 7, active: 5, recovery: null, damage: 190, hitbox: { x1: 0, x2: 78, y1: 10, y2: 160 }, landingLag: 16, hold: 20, finish: 20, fall: "slow", toss: { up: 4, forward: 1 } },
+        airGrabHeavy: { name: "空岩落とし・大", kind: "throw", noTech: true, antiAir: true, airSlam: true, startup: 9, active: 6, recovery: null, damage: 210, hitbox: { x1: -10, x2: 96, y1: 0, y2: 180 }, landingLag: 20, hold: 22, finish: 22, fall: "slow", toss: { up: 4, forward: 1 } },
+        airDiveLight: { name: "岩落・真", kind: "special", startup: 8, active: 60, recovery: null, hitAdv: "down", blockAdv: -4, damage: 70, guard: "air", hitbox: { x1: -20, x2: 60, y1: -10, y2: 50 }, push: 14, stall: "stop", dive: { forward: 0.5, fall: 12 }, landingLag: 10, airBlock: false, airHit: "down", counter: { down: 10 } },
+        airDiveMedium: { name: "岩落", kind: "special", startup: 10, active: 60, recovery: null, hitAdv: "down", blockAdv: -8, damage: 85, guard: "air", hitbox: { x1: -20, x2: 66, y1: -10, y2: 52 }, push: 14, stall: "stop", dive: { forward: 4, fall: 10 }, landingLag: 14, airBlock: false, airHit: "down", counter: { down: 12 } },
+        airDiveHeavy: { name: "岩落・遠", kind: "special", startup: 12, active: 60, recovery: null, hitAdv: "down", blockAdv: -12, damage: 100, guard: "air", hitbox: { x1: -20, x2: 72, y1: -10, y2: 54 }, push: 16, stall: "stop", dive: { forward: 8, fall: 8 }, landingLag: 18, airBlock: false, airHit: "down", counter: { down: 15 } },
+        throw: { name: "ベアハッグ", kind: "throw", startup: 5, active: 2, recovery: 24, damage: 150, hitbox: { x1: 0, x2: 65, y1: 0, y2: 175 }, fall: "slow", toss: { up: 6.2, forward: 1.4 } },
+        // ---- ゲージ技 ----
+        // 1ゲージ：大地落とし。暗転のあと約250ピクセル突進して掴み、高く跳んで叩きつける。掴むまで無敵。のけぞっている相手も掴むので連続技の締めになる
+        super1: { name: "大地落とし", kind: "throw", super: true, cost: 1, freeze: 24, noTech: true, hitstunGrab: true, leap: true, startup: 3, active: 13, recovery: 70, damage: 280, minRate: 30, hitbox: { x1: 0, x2: 70, y1: 0, y2: 180 }, lunge: { from: 2, to: 15, speed: 14 }, emergeInvincible: 16, projectileInvincible: 16, hold: 50, finish: 30, fall: "slow", toss: { up: 5, forward: 1.5 } },
+        // 3ゲージ：金剛。6秒間、投げが強くなる（数字は BATTLE.kongo）。暗転が終わればすぐ動ける
+        super3: { name: "金剛", kind: "super", cost: 3, freeze: 40, startup: 1, active: 1, recovery: 0, hitAdv: 0, blockAdv: 0, damage: 0, guard: "mid", hitbox: null, push: 0, kongo: true },
+        burst: { name: "バースト", kind: "burst", cost: 2, startup: 16, active: 6, recovery: 22, invincible: 21, blockStun: 12, damage: 0, guard: "mid", hitbox: null, area: { x1: -140, x2: 140, y1: -60, y2: 235 }, blow: { up: 9, forward: 10 } },
+      },
+    },
+    // ゲンマ（4ボタンで作り直した版）：門とワープで間合いと位置を決める、体力の少ない術師。
+    //   teleport: 技の途中で消えて、別の場所に現れる。mark フレーム目に行き先を決めて、そこに門を見せる。at フレーム目にそこへ現れる。
+    //     to＝行き先（front＝相手の目の前、back＝相手の後ろ、above＝相手の頭の上、airForward＝空中で前へ、airUp＝空中で真上へ、ground＝真下の地面（dx だけ前後にずらす））
+    //     消えている間（mark の次のフレームから at まで）は攻撃も投げも当たらない
+    //   trap: true の飛び道具は動かない罠。life フレームで消える。1つまで（新しく置くと古い方は消える）。ほかの飛び道具の数には数えない
+    //   bind: 当てた地上の相手を、そのフレーム数だけ動けなくする（縛り）
+    //   hold: 当てた相手をその場で frames フレーム縛り（rise ずつ浮かせる）、そのあと slam の速さで地面へ叩き落とす
+    //   浮遊（float）の recover：浮いている間は、空中の技が当たる時間のあと recover フレームで終わり、また空中の技を出せる（何度でも）
+    genma4: {
+      name: "ゲンマ",
+      buttons: 4,
+      look: "genma", // 見た目は前のゲンマと同じ体で描く
+      width: 50,
+      height: 165,
+      crouchHeight: 100,
+      walkForward: 2.4,
+      walkBack: 2.4,
+      jumpVelocity: 13.4,
+      jumpForward: 3.6,
+      gravity: 0.65,
+      // → 高さ約130ピクセル、滞空約40フレーム
+      landingLag: 4,
+      float: { frames: 40, speed: 2.5, hurtCut: 50, recover: 6 },
+      forwardDash: { type: "warp", frames: 12, distance: 190, recovery: 18 },
+      backDash: { type: "warp", frames: 12, distance: 190, recovery: 20, invincible: 12 },
+      health: 800,
+      lightChainMax: 1,
+      specials: { neutral: "orb", forward: "walk", down: "pillar", back: "trap" },
+      airSpecials: { orb: "airOrb", walk: "airWalk", pillar: "airDrop", trap: "airOrb" },
+      moves: {
+        standLight: { name: "闇爪", startup: 5, active: 2, recovery: 9, hitAdv: 3, blockAdv: 1, damage: 28, guard: "mid", hitbox: { x1: 15, x2: 62, y1: 85, y2: 125 }, push: 14, airHit: "stand", counter: { adv: 4 } },
+        // 影手：少し先の門から腕が出る。腕はゲンマの体から離れているので、伸びたやられる範囲はほとんどない
+        standMedium: { name: "影手", startup: 9, active: 3, recovery: 15, hitAdv: 3, blockAdv: -3, damage: 55, guard: "mid", hitbox: { x1: 40, x2: 95, y1: 70, y2: 115 }, hurtExtend: { x1: 0, x2: 28, y1: 80, y2: 120 }, push: 18, airHit: "stand", counter: { adv: 6 } },
+        standHeavy: { name: "影の鎌", startup: 13, active: 4, recovery: 22, hitAdv: "down", blockAdv: -8, damage: 90, guard: "mid", hitbox: { x1: 15, x2: 100, y1: 60, y2: 130 }, push: 24, noCancel: true, airBlock: false, fall: "slow", airHit: "down", counter: { crumple: 22 } },
+        crouchLight: { name: "影這い", startup: 6, active: 2, recovery: 10, hitAdv: 2, blockAdv: 0, damage: 25, guard: "low", hitbox: { x1: 15, x2: 68, y1: 0, y2: 30 }, push: 14, airHit: "stand", counter: { adv: 4 } },
+        // 足元の門：60〜110ピクセル先の地面から手が出る。近すぎる相手には当たらない
+        crouchMedium: { name: "足元の門", startup: 10, active: 4, recovery: 16, hitAdv: 2, blockAdv: -5, damage: 55, guard: "low", hitbox: { x1: 60, x2: 110, y1: 0, y2: 45 }, hurtExtend: { x1: 0, x2: 20, y1: 0, y2: 30 }, push: 18, airHit: "down", counter: { adv: 6 } },
+        crouchHeavy: { name: "闇溜まり", startup: 12, active: 3, recovery: 25, hitAdv: "down", blockAdv: -12, damage: 85, guard: "low", hitbox: { x1: 15, x2: 100, y1: 0, y2: 30 }, push: 22, noCancel: true, airBlock: false, fall: "slow", airHit: "down", counter: { down: 20 } },
+        // 空中：弱＝速い（弱へ2発まで）、中＝上の相手を落とす、強＝飛び込み
+        airLight: { name: "跳び爪", startup: 4, active: 7, recovery: null, hitAdv: 8, blockAdv: 3, damage: 28, guard: "air", hitbox: { x1: -5, x2: 48, y1: 20, y2: 66 }, push: 6, airChain: 2, airHit: "stand", counter: { adv: 4 } },
+        airMedium: { name: "昇り鎌", startup: 7, active: 6, recovery: null, hitAdv: 7, blockAdv: 0, damage: 55, guard: "air", hitbox: { x1: -5, x2: 66, y1: 60, y2: 150 }, push: 12, airHit: "down", counter: { float: 9 } },
+        airHeavy: { name: "落とし爪", startup: 10, active: 7, recovery: null, hitAdv: 8, blockAdv: 4, damage: 80, guard: "air", hitbox: { x1: 0, x2: 74, y1: 4, y2: 50 }, push: 14, airHit: "down", counter: { adv: 8 } },
+        // ---- 必殺技 ----
+        // 方向なし：異空間弾。強いボタンほど遠くに門が開き、速い弾が出る。中だけ相手の高さへ少し曲がる。ゲンマが攻撃を受けたら消える
+        orbLight: { name: "異空間弾・近", kind: "special", startup: 16, active: 1, recovery: 26, hitAdv: 4, blockAdv: -4, damage: 55, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 40, y1: 80, y2: 125 }, push: 14, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 3.2, width: 34, height: 34, spawnX: 120, y: 90, portal: true, vanishOnHit: true, homing: { turn: 0.25, max: 4 } } },
+        orbMedium: { name: "異空間弾", kind: "special", startup: 18, active: 1, recovery: 28, hitAdv: 4, blockAdv: -6, damage: 60, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 40, y1: 80, y2: 125 }, push: 14, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 5, width: 34, height: 34, spawnX: 220, y: 90, portal: true, vanishOnHit: true, homing: { turn: 0.25, max: 4 } } },
+        orbHeavy: { name: "異空間弾・遠", kind: "special", startup: 22, active: 1, recovery: 30, hitAdv: 4, blockAdv: -8, damage: 65, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 40, y1: 80, y2: 125 }, push: 14, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 8, width: 34, height: 34, spawnX: 340, y: 40, portal: true, vanishOnHit: true, homing: { turn: 0.25, max: 4 } } },
+        // 前：影渡り。消えて、弱＝相手の目の前、中＝相手の後ろ、強＝相手の頭の上 に現れて攻撃する。現れる場所には先に門が見える
+        walkLight: { name: "影渡り・前", kind: "special", startup: 15, active: 3, recovery: 12, hitAdv: 2, blockAdv: 1, damage: 60, guard: "mid", hitbox: { x1: 10, x2: 62, y1: 70, y2: 125 }, push: 18, teleport: { to: "front", mark: 2, at: 11 }, airHit: "stand", counter: { adv: 6 } },
+        walkMedium: { name: "影渡り・裏", kind: "special", startup: 20, active: 3, recovery: 24, hitAdv: "down", blockAdv: -10, damage: 80, guard: "mid", hitbox: { x1: 10, x2: 80, y1: 60, y2: 130 }, push: 16, teleport: { to: "back", mark: 2, at: 14 }, fall: "slow", airHit: "down", counter: { down: 15 } },
+        walkHeavy: { name: "影渡り・天", kind: "special", startup: 24, active: 60, recovery: null, hitAdv: "down", blockAdv: -12, damage: 90, guard: "high", hitbox: { x1: -10, x2: 60, y1: -10, y2: 50 }, push: 16, teleport: { to: "above", mark: 2, at: 16 }, stall: "stop", dive: { forward: 0, fall: 11 }, landingLag: 18, airBlock: false, airHit: "down", counter: { down: 15 } },
+        // 下：闇柱。出だしから当たり始めまで、空中の相手の攻撃が当たらない（ver 0.17.0：前は全部に無敵）。弱＝目の前、中＝少し先の門から、強＝遅いが中からつながり、当てた相手を縛って地面へ叩き落とす
+        pillarLight: { name: "闇柱・速", kind: "special", startup: 5, active: 5, recovery: 22, hitAdv: "down", blockAdv: -14, damage: 70, guard: "mid", hitbox: { x1: -10, x2: 60, y1: 60, y2: 210 }, hurtExtend: { x1: 0, x2: 30, y1: 40, y2: 150 }, push: 16, airInvincible: 6, airBlock: false, fall: "slow", airHit: "down", counter: { down: 10 } },
+        pillarMedium: { name: "闇柱・遠", kind: "special", startup: 9, active: 6, recovery: 28, hitAdv: "down", blockAdv: -18, damage: 90, guard: "mid", hitbox: { x1: 50, x2: 130, y1: 0, y2: 230 }, hurtExtend: { x1: 0, x2: 30, y1: 40, y2: 160 }, push: 16, airInvincible: 10, airBlock: false, fall: "slow", airHit: "down", counter: { down: 15 } },
+        pillarHeavy: { name: "闇柱・極", kind: "special", startup: 15, active: 6, recovery: 36, hitAdv: "down", blockAdv: -28, damage: 100, guard: "mid", hitbox: { x1: -10, x2: 70, y1: 0, y2: 240 }, hurtExtend: { x1: 0, x2: 40, y1: 60, y2: 160 }, push: 10, airInvincible: 16, airBlock: false, airHit: "down", hold: { frames: 60, rise: 1, slam: 16 }, counter: { down: 20 } }, // ver 0.17.0：縛り 24F→60F（同じ高さ）。ゲンマが動けるようになってから約15F縛ったまま。縛っている間に追撃が当たる（BATTLE.holdFollowUp）
+        // 後ろ：呪縛陣。地面に罠を置く（3秒・1つまで）。踏んだ相手は少しの間動けない。跳べば避けられ、しゃがみガードで防げる
+        trapLight: { name: "呪縛陣・近", kind: "special", startup: 18, active: 1, recovery: 18, hitAdv: 0, blockAdv: -6, damage: 30, guard: "low", hitbox: null, push: 0, bind: 40, groundOnly: true, airHit: "stand", projectile: { speed: 0, width: 64, height: 16, spawnX: 70, y: 8, trap: true, life: 180 } },
+        trapMedium: { name: "呪縛陣", kind: "special", startup: 20, active: 1, recovery: 18, hitAdv: 0, blockAdv: -6, damage: 30, guard: "low", hitbox: null, push: 0, bind: 40, groundOnly: true, airHit: "stand", projectile: { speed: 0, width: 64, height: 16, spawnX: 150, y: 8, trap: true, life: 180 } },
+        trapHeavy: { name: "呪縛陣・遠", kind: "special", startup: 24, active: 1, recovery: 18, hitAdv: 0, blockAdv: -6, damage: 30, guard: "low", hitbox: null, push: 0, bind: 40, groundOnly: true, airHit: "stand", projectile: { speed: 0, width: 64, height: 16, spawnX: 260, y: 8, trap: true, life: 180 } },
+        // ---- 空中の必殺技（ふつうは1回のジャンプで1回。浮いている間は何度でも。後ろ＋必殺技は方向なしと同じ） ----
+        airOrbLight: { name: "空異空間弾・落", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 50, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 40, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 3.8, fall: 7.2, width: 32, height: 32, spawnX: 40, y: 50, portal: true, vanishOnHit: true } },
+        airOrbMedium: { name: "空異空間弾", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 55, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 40, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 6, fall: 5.6, width: 32, height: 32, spawnX: 46, y: 58, portal: true, vanishOnHit: true } },
+        airOrbHeavy: { name: "空異空間弾・遠", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 60, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 40, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 8, fall: 3.3, width: 32, height: 32, spawnX: 52, y: 66, portal: true, vanishOnHit: true } },
+        // 前：空渡り。攻撃しないワープ。弱＝前へ、中＝真上の高い所へ、強＝相手の真上へ。現れたあと、相手の方を向いて空中攻撃を出せる
+        airWalkLight: { name: "空渡り・前", kind: "special", startup: 4, active: 0, recovery: null, damage: 0, guard: "mid", hitbox: null, push: 0, stall: "stop", teleport: { to: "airForward", mark: 2, at: 8 }, airTotal: 10, pass: true },
+        airWalkMedium: { name: "空渡り・昇", kind: "special", startup: 4, active: 0, recovery: null, damage: 0, guard: "mid", hitbox: null, push: 0, stall: "stop", teleport: { to: "airUp", mark: 2, at: 8 }, airTotal: 10, pass: true },
+        airWalkHeavy: { name: "空渡り・天", kind: "special", startup: 4, active: 0, recovery: null, damage: 0, guard: "mid", hitbox: null, push: 0, stall: "stop", teleport: { to: "above", mark: 2, at: 10 }, airTotal: 12, pass: true },
+        // 下：影落とし。消えて地面に現れる。弱＝真下、中＝少し前、強＝少し後ろ
+        airDropLight: { name: "影落とし", kind: "special", startup: 6, active: 0, recovery: null, damage: 0, guard: "mid", hitbox: null, push: 0, stall: "stop", teleport: { to: "ground", dx: 0, mark: 2, at: 9 }, landingLag: 8, pass: true },
+        airDropMedium: { name: "影落とし・前", kind: "special", startup: 6, active: 0, recovery: null, damage: 0, guard: "mid", hitbox: null, push: 0, stall: "stop", teleport: { to: "ground", dx: 60, mark: 2, at: 9 }, landingLag: 8, pass: true },
+        airDropHeavy: { name: "影落とし・後", kind: "special", startup: 6, active: 0, recovery: null, damage: 0, guard: "mid", hitbox: null, push: 0, stall: "stop", teleport: { to: "ground", dx: -60, mark: 2, at: 9 }, landingLag: 8, pass: true },
+        throw: { name: "闇引き", kind: "throw", startup: 5, active: 2, recovery: 22, damage: 120, hitbox: { x1: 0, x2: 52, y1: 0, y2: 155 }, fall: "slow", toss: { up: 6.6, forward: 1.6 } },
+        // ---- ゲージ技 ----
+        // 1ゲージ：冥府球。目の前に大きな闇の球を出す。8回当たって最後にダウン。出だしから球が出るまで無敵。ガードされても消えずに押し続け、相手の飛び道具を消す
+        super1: { name: "冥府球", kind: "super", cost: 1, freeze: 24, startup: 14, active: 1, recovery: 30, hitAdv: "down", blockAdv: -4, damage: 40, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 50, y1: 70, y2: 140 }, push: 40, emergeInvincible: 14, airBlock: false, airHit: "down", projectile: { speed: 3, width: 110, height: 110, spawnX: 80, y: 85, portal: true, multi: { hits: 8, interval: 8, hitAdv: 0, push: 20, airLift: 3 } } },
+        // 3ゲージ：百鬼門。6秒間、画面のあちこちにランダムで門が開き、少しあとに相手へ向かって球が出る（数字は BATTLE.hyakki）。
+        //   ゲンマがダウンなどで動けない間も門は開き続ける。暗転が終わればすぐ動ける
+        super3: { name: "百鬼門", kind: "super", cost: 3, freeze: 40, startup: 1, active: 1, recovery: 0, hitAdv: 0, blockAdv: 0, damage: 0, guard: "mid", hitbox: null, push: 0, gates: true },
+        // 百鬼門の門から出る球（ボタンでは出せない）
+        gateOrb: { name: "百鬼門の球", kind: "special", super: true, startup: 1, active: 1, recovery: 20, hitAdv: 6, blockAdv: -6, damage: 40, guard: "mid", hitbox: null, push: 10, airHit: "stand", projectile: { speed: 6, width: 30, height: 30 } },
+        burst: { name: "バースト", kind: "burst", cost: 2, startup: 16, active: 6, recovery: 22, invincible: 21, blockStun: 12, damage: 0, guard: "mid", hitbox: null, area: { x1: -130, x2: 130, y1: -60, y2: 220 }, blow: { up: 9, forward: 10 } },
+      },
+    },
   };
 
   // 方向キーを2回押したとみなす間隔（1回目を押してから何フレーム以内に2回目を押すか）
@@ -368,16 +609,34 @@
     // コンボ補正：1発目100%、そこから1発ごとに comboScaleStep %ずつ下がり、comboScaleMin %より下がらない
     comboScaleStep: 10,
     comboScaleMin: 10,
+    // 4ボタンのキャラだけの補正：上の割合から、さらに引く（%）。その連続技が終わるまで続く。合わせても comboScaleMin より下がらない
+    throwScale: 20, // 投げのあとの追撃
+    cancelScale: 10, // 連続技の途中でキャンセルを使うたびに
     chipRate: 10, // 必殺技をガードしたときに減る体力（ダメージの何%か）
     backstepPunishRate: 125, // バックステップの止まり際に攻撃・投げを受けたときのダメージ（%。連続技の1発目だけ）
-    throwInputWindow: 2, // UとIをこのフレーム数以内のずれで押せば「同時押し」とみなす
+    throwInputWindow: 2, // 弱と強（4ボタンのキャラは弱と中）をこのフレーム数以内のずれで押せば「同時押し」とみなす
+    untechableThrowGuard: 4, // 投げ抜けできない投げは、のけぞり・ガード硬直・起き上がりのあと、このフレーム数のあいだ掴めない
     throwTechWindow: 8, // 投げが決まってから何フレーム以内にU＋Iを押せば投げ抜けできるか
     throwFinish: 30, // 投げきったあと、投げた側が動けるまで（F）
+    backThrowFrames: 12, // 後ろ投げ（4ボタンのキャラ）：投げ抜けの受付のあと、相手を後ろへ回すのにかかる時間
+    throwBroken: 10, // 掴んだ相手にバーストを出されたとき、投げようとした側が動けない時間
     throwTechStun: 14, // 投げ抜けしたあと、両方が動けるまで（F）
     throwTechPush: 40, // 投げ抜けで離れる距離（ピクセル、それぞれ）
     airHitLow: 12, // 空中攻撃が表どおりの有利になる高さ（着地の何フレーム前より下で当てたか）
     hitstopHit: 8, // 当たった瞬間に止まる時間（F）
     hitstopBlock: 5, // ガードした瞬間に止まる時間（F）
+    // 4ボタンのキャラの攻撃は長めに止める。[弱, 中, 強]・必殺技。カウンターヒットはさらに counter だけ長い（F）
+    hitstop4: { hit: [10, 13, 16], hitSpecial: 15, block: [7, 9, 11], blockSpecial: 10, counter: 8 },
+    counterRate: 120, // カウンターヒットのダメージ（%）
+    glideFrames: 16, // 相手を運ぶ技・位置が入れ替わる技の、動ききるまでの時間（F）
+    // ---- ver 0.17.0 の調整（false / 0 で ver 0.16.0 と同じ） ----
+    wakeupAct: true, // 起き上がったフレームから、すべての行動を出せる
+    airGroundDown: 3, // 1つの連続技で、地上にいるときに空中攻撃をこの回数受けたら、その1発でダウン（永久コンボ対策）。0 で前と同じ
+    airDropInPlace: true, // 空中投げ（ゴウの空岩落とし）は、一緒に落ちて叩きつけずに、掴んだ所で相手を真下へ落とす
+    holdFollowUp: true, // 闇柱・極（ゲンマ）で縛っている間も攻撃が当たる（当たると縛りが解けて落ちる）
+    preJumpDodge: true, // 投げ抜けできない投げ（岩落とし・金剛中の投げなど）は、踏み切り中の相手を掴めない。false で踏み切り中も掴む
+    trapMid: true, // 罠（呪縛陣）を、しゃがみガードだけでなく立ちガードでも防げるようにする。false で前と同じ下段
+    preJump: 3, // ジャンプの踏み切り（F）。この間は地上の立ち状態（投げは投げ抜けできる）で、そのあと空中へ。0 で前と同じ（押したフレームに跳ぶ）
     downFrames: 50, // ダウンしてから起き上がるまで（F、この間は攻撃が当たらない）
     introFrames: 100, // ラウンド開始の表示の時間（F）
     roundEndFrames: 150, // KO・時間切れの表示の時間（F）
@@ -391,6 +650,40 @@
       guarded: 20, // 技をガードしたとき（守った側。技のダメージで数える）
       guardedProjectile: 40, // 飛び道具をガードしたとき（守った側。食らったときと同じ）
     },
+    // 4ボタンのキャラのゲージ：最大 bars 本（1本＝max）。使い道が多いので溜まる量も多い。数字の意味は gauge と同じ
+    gauge4: {
+      bars: 3,
+      dealt: 150,
+      taken: 120,
+      blocked: 45,
+      guarded: 60,
+      guardedProjectile: 120,
+      gain: 3, // 前に出たときに増える量（aggressive.gain の代わり）
+      cancelledRate: 50, // キャンセルしたあと、その連続技が終わるまでの、攻めた側の溜まり方（%）
+    },
+    // キャンセル（共通）：0.5本で、攻撃・ステップ・ジャンプを途中で止める（何もしていないときも使える）。freeze の間は画面が止まり、押した方向に勢いがつく
+    cancel: { cost: 1, freeze: 20, slide: 9, airForward: 7, airUp: 9, airDown: 14, cool: 30, mash: 20, apart: 8 },
+    //   cool＝使ったあと、次の攻撃が当たらなければ何フレーム使えないか。mash＝その間に連打したら、最後に押してから何フレーム使えないか。
+    //   apart＝中か強を押したあと、何フレーム空けないと同時押しと数えないか（別々に連打したときの暴発を防ぐ）
+    // ダウンする技（4ボタンのキャラ）：すぐ倒れず、低く浮いて（slow＝ゆっくり落ちる・それ以外＝地面で1回はねる）から倒れる。
+    //   その間、当てた側が動けない時間＋ extra フレームだけ当たり判定が残る（飛び道具なら projectile ＋ extra。長くても limit）。1つの連続技で max 回まで
+    tumble: { slowUp: 5.2, slowGravity: 0.4, hopUp: 3, bounceUp: 7.2, extra: 3, projectile: 30, limit: 45, max: 3, cancelTime: 40, downCut: 20 },
+    // ゲージガード（共通）：必殺技ボタンを押したままガード。1フレームに drain（1本＝10000）減る。離れる距離が push %＋ pushAdd ピクセルになり、削られない
+    // 影重ね（3ゲージ技）：frames の間、delay フレーム前の自分と同じ動きをする影が付く。影の攻撃は damageRate %のダメージで、止まる時間は hitstop。
+    //   lift＝影の攻撃が、浮いている相手に届く高さをどれだけ足すか（ダウンする技のあとを追撃できるように）。gaugeRate＝その間に自分のゲージが溜まる割合（%）
+    //   影がいる間、相手はバーストを出せない
+    //   mixup＝影か本人の下段（中段）を防いでから何フレーム以内に、もう片方の中段（下段）が来たらガードできないか
+    // 金剛（ゴウの3ゲージ技）：frames の間、すべての投げの掴める距離が reach ピクセル伸び、ふつうの投げも投げ抜けできなくなる。
+    //   kongoArmor の技に踏ん張りが付く。付いている間は相手がバーストを出せず、自分のゲージは gaugeRate %しか溜まらない
+    //   ver 0.17.0：reach 0 で、投げが伸びる・ふつうの投げも抜けられない・踏ん張り、はなくなる。代わりに stepSpeed %の速さの踏み込み（止まり際まで無敵）、
+    //   jumpArmor＝1回のジャンプで1発踏ん張る、踏み込みキャンセルの補正なし。相手がバーストを出せないのはそのまま
+    kongo: { frames: 360, reach: 0, gaugeRate: 50, stepSpeed: 130, jumpArmor: true },
+    // 百鬼門（ゲンマの3ゲージ技）：frames の間、every フレームごとに画面のどこかに門が開き、delay フレームあとに相手へ向かって speed の速さで球が出る。
+    //   門は画面の端から margin ピクセルより内側、地面から low〜high ピクセルの高さに開く。付いている間は相手がバーストを出せず、自分のゲージは gaugeRate %しか溜まらない
+    hyakki: { frames: 360, every: 40, delay: 30, speed: 6, margin: 60, low: 60, high: 220, gaugeRate: 50 },
+    echo: { frames: 360, delay: 12, mixup: 16, damageRate: 50, hitstop: 6, lift: 40, gaugeRate: 50 },
+    gaugeGuard: { drain: 42, push: 200, pushAdd: 40 },
+    burstWindow: 4, // バーストの同時押し（弱＋中＋強）のずれを、何フレームまで許すか
     superFreeze: 40, // ゲージ技を出した瞬間に、画面が止まる時間（F。暗転）
     // 消極的な動きのペナルティ：前に出ず（その場にいる・下がる・しゃがむ・バックステップ・前後に行ったり来たり）、飛び道具しか撃たない時間が
     // frames フレーム続くと、そこから every フレームごとにゲージが drain 減る。
@@ -407,6 +700,13 @@
   };
 
   const IDS = Object.keys(CHARACTERS);
+  // ver 0.11.7 までの3ボタンのキャラ。4ボタンで作り直すまで選択画面には出さない（データと動きは残してある）
+  const LEGACY_IDS = IDS.filter((id) => CHARACTERS[id].buttons !== 4);
+  // 選べるキャラ。作り直したキャラをここに足していく
+  const roster = { active: ["soma", "gou4", "genma4"] };
 
-  SF.characters = { CHARACTERS, IDS, DOUBLE_TAP_WINDOW, BATTLE };
+  // 投げ（と投げ抜け）の同時押し：弱＋強。4ボタンのキャラは弱＋中
+  const throwButtons = (id) => SF.input.BUTTON.LIGHT | (CHARACTERS[id].buttons === 4 ? SF.input.BUTTON.MEDIUM : SF.input.BUTTON.HEAVY);
+
+  SF.characters = { CHARACTERS, IDS, LEGACY_IDS, roster, throwButtons, DOUBLE_TAP_WINDOW, BATTLE };
 })(globalThis);
