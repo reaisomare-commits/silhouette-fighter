@@ -2543,6 +2543,8 @@
     if (!ready || !def.holdBack) return false;
     // 影重ね：本人と影の下段と中段がほとんど同時に来たら、しゃがみと立ちを替えるのが間に合わない
     if (def.guardAge < BATTLE.echo.mixup && guardHeight(m) && guardHeight(m) !== def.guardKind && att && (att.echo || isEcho(att))) return false;
+    // 確認版の調整案（BATTLE.trapMid）：罠（ゲンマの呪縛陣）は下段ではなく、立ち・しゃがみどちらでも防げる
+    if (BATTLE.trapMid && m.projectile && m.projectile.trap) return true;
     if (m.guard === "low") return def.holdDown; // 下段はしゃがみガードだけ
     if (m.guard === "air" || m.guard === "high") return !def.holdDown; // 空中攻撃と中段技は立ちガードだけ
     return true;
@@ -3035,7 +3037,9 @@
       const antiAir = box && moveData(att).antiAir;
       const m = box && moveData(att);
       // 投げ抜けできない投げ（コマンド投げ・金剛中の投げ）は、硬直やダウンが終わってすぐは掴めない（跳べば逃げられる）
-      const untechable = m && (m.noTech || att.kongo > 0) && def.freeFor < BATTLE.untechableThrowGuard;
+      const noTech = m && (m.noTech || att.kongo > 0);
+      // 確認版の調整案（BATTLE.preJumpDodge）：投げ抜けできない投げは、ジャンプの踏み切り中の相手を掴めない（跳べば避けられる）
+      const untechable = noTech && (def.freeFor < BATTLE.untechableThrowGuard || (BATTLE.preJumpDodge && def.preJump > 0));
       const can = antiAir ? airGrabbable(def) : lock ? lockGrabbable(def) : m && m.hitstunGrab ? hitstunGrabbable(def) : throwable(def) && !untechable;
       if (box && body && can && overlap(box, body)) grabs.push([att, def]);
     }

@@ -133,3 +133,41 @@ console.log("OK 起き上がり: 起き上がったフレームに無敵技が�
   BATTLE.preJump = 3;
   console.log("OK 地上で空中攻撃3発: 飛び込み強 → 上りの空中弱 → 空中強 の3発目で浮いてダウンになる");
 }
+
+// 6. 罠（呪縛陣）は立ちガードでも防げる（trapMid）。切ると立ちガードでは縛られる
+for (const mid of [true, false]) {
+  BATTLE.trapMid = mid;
+  const st = near(["genma4", "soma"], 70);
+  const [a, d] = st.fighters;
+  let bound = false;
+  let blocked = false;
+  for (let i = 0; i < 90; i++) {
+    G.step(st, [i === 0 ? B.SPECIAL | (a.facing === 1 ? B.LEFT : B.RIGHT) | B.LIGHT : 0, d.facing === 1 ? B.LEFT : B.RIGHT]);
+    if (d.pose === POSE.HIT) bound = true;
+    if (d.pose === POSE.BLOCK) blocked = true;
+  }
+  assert.strictEqual(mid ? blocked && !bound : bound, true, `罠の立ちガード（trapMid=${mid}）：ガード${blocked}・縛られた${bound}`);
+}
+BATTLE.trapMid = true;
+console.log("OK 罠のガード: 立ちガードで防げる（切ると前と同じ下段で、立ちガードでは縛られる）");
+
+// 7. 投げ抜けできない投げ（ゴウの岩落とし）は、踏み切り中の相手を掴めない（preJumpDodge）。切ると掴む
+for (const dodge of [true, false]) {
+  BATTLE.preJumpDodge = dodge;
+  let caughtPre = false;
+  for (let t = 0; t < 12 && !caughtPre; t++) {
+    const st = near(["gou4", "soma"], 60);
+    const [a, d] = st.fighters;
+    for (let i = 0; i < 40; i++) {
+      const wasPre = d.preJump > 0;
+      G.step(st, [i === t ? B.SPECIAL | B.LIGHT : 0, i === 8 ? B.JUMP : 0]);
+      if (d.pose === POSE.THROWN) {
+        caughtPre = wasPre;
+        break;
+      }
+    }
+  }
+  assert.strictEqual(caughtPre, !dodge, `岩落としと踏み切り（preJumpDodge=${dodge}）`);
+}
+BATTLE.preJumpDodge = true;
+console.log("OK 投げ抜けできない投げと踏み切り: 踏み切り中は岩落としで掴めない（切ると掴める）");

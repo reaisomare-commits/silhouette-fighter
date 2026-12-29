@@ -12,6 +12,7 @@ require("../src/core/characters.js");
 globalThis.SF.characters.BATTLE.preJump = 0;
 // 「地上で空中攻撃を3発受けたらダウン」（BATTLE.airGroundDown）も切る（入っている連続技のデータは ver 0.16.0 の動きで探したもの）
 globalThis.SF.characters.BATTLE.airGroundDown = 0;
+globalThis.SF.characters.BATTLE.trapMid = false; // 罠は ver 0.16.0 と同じ下段で確かめる
 require("../src/core/game.js");
 require("../src/core/dummy.js");
 
