@@ -483,6 +483,7 @@
     if (opp.combo > 0) {
       f.cancelCombo = true;
       opp.scaleDown += BATTLE.cancelScale;
+      if (opp.hold) opp.hold.rc = true; // 縛っている間にRCを使ったら、次の闇柱・極で縛り直せる（BATTLE.holdOnce）
       // 空中でやられている相手には、あと1発は当たるようにする
       if (opp.pose === POSE.LAUNCH) {
         opp.juggle = Math.max(1, opp.juggle);
@@ -2748,6 +2749,8 @@
       const damage = ch ? Math.floor((m.damage * BATTLE.counterRate) / 100) : power;
       record(state, att, moveName, "damage", dealDamage(state, att, def, damage, backstepPunishable(def), moveName));
       const juggled = def.pose === POSE.LAUNCH; // 浮かされていたところに当たった（次の着地でダウン）
+      // 闇柱・極で縛られている所に当たった。BATTLE.holdOnce なら、闇柱・極でも縛り直さない（あいだにRCを挟んだときだけ縛り直す）
+      const reholdBlocked = !!def.hold && BATTLE.holdOnce && !def.hold.rc;
       const juggleLeft = juggled ? def.juggle - (echo ? 0 : 1) : 0; // このあとまだ何発当たるか
       // ver 0.17.0 の調整（BATTLE.airGroundDown）：1つの連続技の中で、地上にいるときに空中攻撃（空中の必殺技・空中から撃った飛び道具も）を
       // この回数受けたら、その1発でダウンする（低く浮くので追撃はできるが、同じ所に戻ってくり返すことはできない）
@@ -2875,7 +2878,7 @@
         def.vx = 0;
       }
       // 闇柱・極（ゲンマ）：浮かせた相手を柱の中で縛り、そのあと地面へ叩き落とす
-      if (m.hold && def.pose === POSE.LAUNCH && def.health > 0) {
+      if (m.hold && !reholdBlocked && def.pose === POSE.LAUNCH && def.health > 0) {
         def.hold = { left: m.hold.frames, rise: Math.round(m.hold.rise * S), slam: Math.round(m.hold.slam * S) };
         def.bounce = 0;
         def.slowFall = false;
