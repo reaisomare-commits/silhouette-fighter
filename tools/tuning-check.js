@@ -477,3 +477,171 @@ for (const id of ["soma", "gou4", "genma4"]) {
   assert.ok(hit, `${id}: A が当たらなかった`);
 }
 console.log("OK トレーニングの体力: 残り1でも A はダウンさせない（体力は1で止まる）");
+
+// 18. 昇りJA をガードしたら、続く JC を対空の必殺技（SA2）で落とせる。BATTLE.riseLightStun を切ると、JC までつながって固められる
+{
+  const run = (att, defId, react, wait) => {
+    const st = near([att, defId], 0);
+    const [a, d] = st.fighters;
+    d.x = a.x + Math.round(((SF.characters.CHARACTERS[att].width + SF.characters.CHARACTERS[defId].width) / 2 + 10) * S);
+    const away = () => (d.x >= a.x ? B.RIGHT : B.LEFT);
+    G.step(st, [B.JUMP | B.RIGHT, 0]);
+    while (a.onGround) G.step(st, [0, 0]);
+    for (let i = 0; i < 2; i++) G.step(st, [0, 0]);
+    G.step(st, [B.LIGHT, away()]);
+    for (let i = 0; i < 20 && d.pose !== POSE.BLOCK; i++) G.step(st, [0, away()]);
+    assert.ok(d.pose === POSE.BLOCK && a.vy <= 0, `${att}: 昇りJA をガードしていない`);
+    const [ha, hd] = [a.health, d.health];
+    let after = 0;
+    let free = 0; // JA のあと、守る側が動けたフレーム
+    let pressed = false;
+    for (let t = 0; t < 70; t++) {
+      if (st.hitstop === 0) after += 1;
+      if (st.hitstop === 0 && G.isFree(d)) free += 1;
+      const anti = react !== null && free > react && !pressed;
+      if (anti) pressed = true;
+      G.step(st, [after === wait ? B.HEAVY : 0, anti ? B.SPECIAL | B.DOWN | B.LIGHT : pressed ? 0 : away()]);
+      if (a.health < ha || a.pose === POSE.THROWN) return "対空";
+      if (d.health < hd) return "攻め";
+      if (react === null && a.move === "airHeavy" && a.moveHit) return free === 0 ? "固め" : "隙間";
+    }
+    return "なし";
+  };
+  const keep = BATTLE.riseLightStun;
+  for (const att of ["soma", "gou4", "genma4"]) {
+    for (const def of ["soma", "gou4", "genma4"]) for (const react of [0, 2]) for (const wait of [2, 6]) assert.strictEqual(run(att, def, react, wait), "対空", `${att} の昇りJA > JC を ${def} の SA2 で落とせない（${react}F 遅れ・JC ${wait}F）`);
+    assert.strictEqual(run(att, "gou4", null, 6), "隙間", att);
+  }
+  BATTLE.riseLightStun = 0;
+  assert.strictEqual(run("soma", "gou4", null, 6), "固め", "切ると前と同じ");
+  BATTLE.riseLightStun = keep;
+  console.log("OK 昇りJAのガード: 続くJCを、3キャラともどの相手の昇りJAからでも SA2 で落とせる（切ると前と同じ固め）");
+}
+
+// 19. ゲージガード：両方が大きく離れる・端では下がれる側が下がる・空中でもできる・球は離れずに硬直だけ短い
+{
+  const W = SF.constants.STAGE_WIDTH;
+  const guard = ({ gg, where = 480, attack = B.LIGHT, face = 1, gap = 60, air = false, crouch = 0, id = "soma" }) => {
+    const st = near([id, "soma"], 300);
+    const [a, d] = st.fighters;
+    a.gauge = d.gauge = G.gaugeMax(d);
+    d.x = where * S;
+    a.x = d.x - face * gap * S;
+    a.facing = face;
+    d.facing = -face;
+    const away = (face === 1 ? B.RIGHT : B.LEFT) | (gg ? B.SPECIAL : 0) | crouch;
+    if (air) {
+      G.step(st, [0, B.JUMP]);
+      for (let i = 0; i < 28; i++) G.step(st, [0, 0]);
+      d.vx = 0;
+    }
+    G.step(st, [attack, away]);
+    const g0 = d.gauge;
+    let xs = null;
+    let stun = 0;
+    for (let i = 0; i < 80; i++) {
+      if (!xs && d.pose === POSE.BLOCK) {
+        xs = [a.x, d.x];
+        stun = d.stun;
+      }
+      G.step(st, [0, xs ? (gg ? B.SPECIAL : 0) : away]);
+      if (xs && Math.abs(d.pushVx) + Math.abs(a.pushVx) === 0 && st.hitstop === 0 && d.stun === 0) break;
+    }
+    assert.ok(xs, "ガードしていない");
+    return { att: (-face * (a.x - xs[0])) / S, def: (face * (d.x - xs[1])) / S, stun, spent: g0 - d.gauge, chip: 1000 - d.health };
+  };
+  const n = guard({ gg: false });
+  const g = guard({ gg: true });
+  assert.ok(g.att > n.att + 40 && g.def > n.def + 40, `両方が離れる ${JSON.stringify([n, g])}`);
+  const both = g.att + g.def;
+  const dc = guard({ gg: true, where: W - SF.constants.STAGE_MARGIN - 27 });
+  assert.ok(dc.def < 2 && Math.abs(dc.att - both) < 8, `守る側が端 ${JSON.stringify(dc)}`);
+  const ac = guard({ gg: true, where: SF.constants.STAGE_MARGIN + 27 + 60 });
+  assert.ok(ac.att < 2 && Math.abs(ac.def - both) < 8, `攻める側が端 ${JSON.stringify(ac)}`);
+  const an = guard({ gg: false, air: true });
+  const ag = guard({ gg: true, air: true });
+  assert.ok(ag.def > an.def + 20 && ag.att > an.att + 20 && ag.spent > 0, `空中のゲージガード ${JSON.stringify([an, ag])}`);
+  for (const id of ["soma", "genma4"]) {
+    const pn = guard({ gg: false, id, attack: B.SPECIAL | B.LIGHT, gap: 180, crouch: B.DOWN });
+    const pg = guard({ gg: true, id, attack: B.SPECIAL | B.LIGHT, gap: 180, crouch: B.DOWN });
+    assert.strictEqual(pg.stun, pn.stun - BATTLE.gaugeGuard.projectileStun, "球の硬直");
+    assert.ok(pg.def < 1 && pg.att < 1 && pg.chip === 0 && pn.chip > 0, JSON.stringify(pg));
+  }
+  console.log(`OK ゲージガード: 弱で ${Math.round(n.att + n.def)}px → ${Math.round(both)}px（攻め ${Math.round(g.att)}・守り ${Math.round(g.def)}）、端では反対側が全部下がる、空中でもできる、球は離れずに硬直が ${BATTLE.gaugeGuard.projectileStun}F 短い`);
+}
+
+// 20. 空中の必殺技は、地上の対空無敵の技に負ける（球・突進・空中の対空・急降下）
+{
+  const clash = (att, act, defId, start, frames = 3) => {
+    const st = near([att, defId], 0);
+    const [a, d] = st.fighters;
+    const m = SF.characters.CHARACTERS[defId].moves[start];
+    const am = SF.characters.CHARACTERS[att].moves[act];
+    // 対空の当たる時間の最初のフレームに、空中の必殺技も当たる時間に入って重なっている
+    Object.assign(a, { onGround: false, pose: POSE.ATTACK, y: a.y - 70 * S, vx: 0, vy: 0, move: act, moveFrame: am.startup, facing: 1 });
+    Object.assign(d, { x: a.x + 45 * S, facing: -1, pose: POSE.ATTACK, move: start, moveFrame: m.startup - 1 });
+    if (am.projectile) st.projectiles.push({ owner: 0, clone: false, move: act, x: d.x, y: d.y - 60 * S, hitsLeft: 1, cooldown: 0, strong: false, vx: 0, vy: 0, homing: null, facing: 1, w: 34, h: 34, age: 0 });
+    const [ha, hd] = [a.health, d.health];
+    for (let i = 0; i < frames; i++) G.step(st, [0, 0]);
+    return { lost: a.health < ha || a.pose === POSE.THROWN, safe: d.health === hd, ball: st.projectiles.length };
+  };
+  const airs = { soma: ["airRushMedium", "airRushHeavy", "airRiseLight", "airRiseMedium", "airRiseHeavy", "airShotLight"], gou4: ["airDiveLight", "airDiveMedium", "airDiveHeavy"], genma4: ["airOrbLight", "airOrbMedium", "airOrbHeavy"] };
+  for (const [att, list] of Object.entries(airs)) for (const act of list) for (const [def, aa] of [["soma", "riseLight"], ["gou4", "liftLight"], ["genma4", "pillarLight"]]) {
+    const r = clash(att, act, def, aa);
+    assert.ok(r.lost && r.safe && r.ball === 0, `${att} ${act} 対 ${def} ${aa}: ${JSON.stringify(r)}`);
+  }
+  BATTLE.antiAirBeats = false;
+  assert.ok(clash("soma", "airRiseLight", "soma", "riseLight", 1).lost === false && !clash("soma", "airRiseLight", "gou4", "liftLight", 1).lost, "切ると、空中の対空の無敵が勝つ");
+  BATTLE.antiAirBeats = true;
+  console.log("OK 対空無敵: 3キャラの SA2 が、空中の必殺技12種類（球・突進・空中の対空・急降下）に一方的に勝ち、球は消える");
+}
+
+// 21. ゲージガードの消費：始めに start、そのあと毎フレーム drain。ガード硬直の切れ目や着地では取り直さず、離して押し直すと取り直す
+{
+  const { start, drain } = BATTLE.gaugeGuard;
+  const BACK = B.RIGHT | B.DOWN;
+  const on = BACK | B.SPECIAL;
+  const make = (gauge = 20000) => {
+    const st = near(["soma", "soma"], 400);
+    st.fighters[1].gauge = gauge;
+    return [st, st.fighters[1]];
+  };
+  const spend = (inputs) => {
+    const [st, d] = make();
+    for (const i of inputs) G.step(st, [0, i]);
+    return 20000 - d.gauge;
+  };
+  // 押し続けて、始めの分を取った回数を数える
+  const starts = (st, d, inputs) => {
+    let n = 0;
+    for (const [p, q] of inputs) {
+      const g = d.gauge;
+      G.step(st, [p, q]);
+      if (g - d.gauge > drain) n += 1;
+    }
+    return n;
+  };
+  assert.strictEqual(spend([on]), start + drain, "始めの1フレーム");
+  assert.strictEqual(spend(Array(60).fill(on)), start + 60 * drain, "1秒押し続ける");
+  assert.strictEqual(spend([on, BACK, on, BACK, on]), 3 * (start + drain), "離して押し直すたびに始めの分");
+  assert.strictEqual(spend([BACK, BACK]), 0);
+  {
+    const [st, d] = make();
+    st.fighters[0].x = d.x - 60 * S;
+    const n = starts(st, d, Array.from({ length: 90 }, (_, i) => [i === 0 ? B.LIGHT : 0, on]));
+    assert.ok(st.fighters[0].x < d.x - 100 * S && n === 1, `ガード硬直の前後で始めの分を ${n}回`);
+  }
+  {
+    const [st, d] = make();
+    G.step(st, [0, B.JUMP]);
+    for (let i = 0; i < 20; i++) G.step(st, [0, 0]);
+    const n = starts(st, d, Array(60).fill([0, B.RIGHT | B.SPECIAL]));
+    assert.ok(d.onGround && n === 1, `空中から着地で始めの分を ${n}回`);
+  }
+  {
+    const [st, d] = make(300);
+    G.step(st, [0, on]);
+    assert.ok(d.gauge === 0 && !G.gaugeGuarding(d), "足りないのにゲージガードになった");
+  }
+  console.log(`OK ゲージガードの消費: 始めに ${start / 10000}本、そのあと1秒で約 ${((drain * 60) / 10000).toFixed(2)}本。硬直の切れ目・着地では取り直さず、押し直すと取り直す`);
+}
