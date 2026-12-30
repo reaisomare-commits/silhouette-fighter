@@ -435,3 +435,28 @@ function gouDamage(viaStep, button, gap) {
   }
   console.log(`OK 探し直したデータ: 連続技 ${routes}通りが今の数字でそのとおりにつながる、セットプレイ ${plans}通り`);
 }
+
+// 17. ソウマの空環気（JSA5・JSB5・JSC5）は、撃ってから reuse（45F）たつまで次を出せない。低いジャンプから撃ち続けても 45F に1発より速くならない
+{
+  const cycle = (delay) => {
+    const st = near(["soma", "gou4"], 300);
+    const f = st.fighters[0];
+    const shots = [];
+    let air = -1;
+    let prev = 0;
+    for (let i = 0; i < 400; i++) {
+      let inp = 0;
+      if (f.onGround && !(prev & B.JUMP)) inp = B.JUMP;
+      air = f.onGround ? -1 : air + 1;
+      if (air === delay) inp = B.SPECIAL | B.LIGHT;
+      prev = inp;
+      const n = st.projectiles.length;
+      G.step(st, [inp, 0]);
+      if (st.projectiles.length > n) shots.push(i);
+    }
+    return Math.min(...shots.slice(1).map((t, k) => t - shots[k]));
+  };
+  for (const delay of [0, 2, 6]) assert.ok(cycle(delay) >= 45, `空環気が ${cycle(delay)}F ごとに撃てる（跳んで ${delay}F 目）`);
+  assert.strictEqual(cycle(17), 53, "高い所からの空環気の間隔が変わった");
+  console.log("OK 空環気の連打: 低いジャンプから撃ち続けても 45F に1発まで（高いジャンプからは今までどおり 53F）");
+}
