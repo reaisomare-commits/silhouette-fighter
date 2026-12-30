@@ -381,6 +381,34 @@ function gouDamage(viaStep, button, gap) {
   console.log("OK SC2の縛り: 縛っている間に SA5 が当たり、縛りが解ける");
 }
 
+// 15b. 縛られている相手に SC2 を重ねても縛り直さない（SC2 > SC2 > … の永久に見える動き対策）。間に RC を挟めば縛り直す
+{
+  const run = (rc) => {
+    const st = near(["genma4", "soma"], 60);
+    const [a, d] = st.fighters;
+    a.gauge = 3 * G.GAUGE_FULL;
+    const sc2 = B.SPECIAL | B.DOWN | B.HEAVY;
+    let rcAt = -1;
+    let reheld = false;
+    for (let i = 0; i < 400; i++) {
+      let inp = i === 0 ? sc2 : 0;
+      if (rc && rcAt < 0 && d.combo === 1 && st.hitstop === 0 && a.move === "pillarHeavy") (inp = B.CANCEL), (rcAt = i);
+      else if (rc && rcAt >= 0 && i === rcAt + SF.characters.BATTLE.cancel.freeze) inp = sc2;
+      else if (!rc && d.combo === 1 && st.hitstop === 0 && G.isFree(a) && a.onGround) inp = sc2;
+      const c = d.combo;
+      G.step(st, [inp, 0]);
+      if (d.combo === 2 && c === 1) {
+        reheld = !!d.hold;
+        break;
+      }
+    }
+    return reheld;
+  };
+  assert.ok(!run(false), "縛られている相手に SC2 が当たって、縛り直した");
+  assert.ok(run(true), "RC を挟んだのに SC2 で縛り直さない");
+  console.log("OK SC2の縛り直し: SC2 > SC2 は縛り直さず、SC2 > RC > SC2 は縛り直す");
+}
+
 // 16. 確認版の数字で探し直した連続技のデータ（src/core/combo-data.js）が、そのとおりにつながる。セットプレイのデータは知っている入力だけ
 {
   for (const f of ["combo", "combo-data", "setplay-data"]) require(`../src/core/${f}.js`);
