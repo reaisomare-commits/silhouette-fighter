@@ -2626,7 +2626,8 @@
     }
     const dmg = Math.floor((amount * rate) / 100);
     const before = def.health;
-    def.health = Math.max(0, def.health - dmg);
+    // トレーニングでは体力が1より下に減らない（0になると「体力0の相手はどの技でもダウン」の決まりにかかってしまう）
+    def.health = Math.max(state.training ? Math.min(1, before) : 0, def.health - dmg);
     def.comboDamage += dmg;
     gaugeForDamage(state, att, def, before - def.health, name);
     state.comboInfo[sideOf(state, att)] = { hits: def.combo, damage: def.comboDamage, timer: 90 };
@@ -2742,7 +2743,7 @@
       // 必殺技はガードされても少しだけ体力が減る（削り）
       //   ゲージガードなら減らない
       if ((m.kind === "special" || m.kind === "super") && !gg) {
-        const chip = Math.min(def.health, Math.floor((power * BATTLE.chipRate) / 100));
+        const chip = Math.min(Math.max(0, def.health - (state.training ? 1 : 0)), Math.floor((power * BATTLE.chipRate) / 100));
         def.health -= chip;
         record(state, att, moveName, "damage", chip);
       }
