@@ -120,6 +120,7 @@
       strongAge: 99, // 今押している中・強より前に、中か強を押してからのフレーム
       throwBack: false, // 今の投げが後ろ投げか
       cancelCool: 0, // 次のキャンセルを使えるまでのフレーム
+      reuseCool: 0, // 空中の飛び道具（ソウマの空環気）を次に出せるまでのフレーム（技の reuse）
       juggle: 0, // カウンターで浮かされて、落ちるまでにあと何発当たるか
       glide: null, // 運ばれている・位置が入れ替わっている途中 { t, from, to }
       holdSpecial: false, // このフレームで必殺技ボタンを押しているか（ゲージガードの判定に使う）
@@ -304,6 +305,7 @@
     if (isAirMove(name)) f.airAttackUsed = true;
     if (name === "airLight") f.airLights += 1;
     const am = CHARACTERS[f.charId].moves[name];
+    if (am.reuse) f.reuseCool = am.reuse;
     if (am.stall || am.fly) {
       // 空中の必殺技は、出る前にふわっと止まる
       f.vy = 0;
@@ -483,6 +485,7 @@
     if (opp.combo > 0) {
       f.cancelCombo = true;
       opp.scaleDown += BATTLE.cancelScale;
+      if (opp.hold) opp.hold.rc = true; // 縛っている間にRCを使ったら、次の闇柱・極で縛り直せる（BATTLE.holdOnce）
       // 空中でやられている相手には、あと1発は当たるようにする
       if (opp.pose === POSE.LAUNCH) {
         opp.juggle = Math.max(1, opp.juggle);
@@ -790,9 +793,10 @@
     return null;
   }
   // 4ボタンのキャラの必殺技。飛び道具がもう画面にあれば出せない（null）
+  //   reuse の付いた技（ソウマの空環気）は、前に撃ってから reuse フレームたつまで出せない（null）
   function special4(state, f, name) {
     const m = CHARACTERS[f.charId].moves[name];
-    return !m || (m.projectile && !m.projectile.trap && hasProjectile(state, f)) ? null : name;
+    return !m || (m.projectile && !m.projectile.trap && hasProjectile(state, f)) || (m.reuse && f.reuseCool > 0) ? null : name;
   }
 
   // 空中で必殺技を押したときに出る技の名前。1回のジャンプで1回だけ。飛び道具がもう画面にあれば出せない（null）
@@ -1059,6 +1063,7 @@
     }
     if (f.move && f.moveHit) f.cancelCool = 0;
     else if (f.cancelCool > 0) f.cancelCool -= 1;
+    if (f.reuseCool > 0) f.reuseCool -= 1;
     if (f.pose === POSE.LAUNCH && f.juggleTime > 0) f.juggleTime -= 1;
     if (f.guardAge < 99) f.guardAge += 1;
     if (f.buffTimer > 0) f.buffTimer -= 1;
@@ -2621,7 +2626,8 @@
     }
     const dmg = Math.floor((amount * rate) / 100);
     const before = def.health;
-    def.health = Math.max(0, def.health - dmg);
+    // トレーニングでは体力が1より下に減らない（0になると「体力0の相手はどの技でもダウン」の決まりにかかってしまう）
+    def.health = Math.max(state.training ? Math.min(1, before) : 0, def.health - dmg);
     def.comboDamage += dmg;
     gaugeForDamage(state, att, def, before - def.health, name);
     state.comboInfo[sideOf(state, att)] = { hits: def.combo, damage: def.comboDamage, timer: 90 };
@@ -2737,7 +2743,7 @@
       // 必殺技はガードされても少しだけ体力が減る（削り）
       //   ゲージガードなら減らない
       if ((m.kind === "special" || m.kind === "super") && !gg) {
-        const chip = Math.min(def.health, Math.floor((power * BATTLE.chipRate) / 100));
+        const chip = Math.min(Math.max(0, def.health - (state.training ? 1 : 0)), Math.floor((power * BATTLE.chipRate) / 100));
         def.health -= chip;
         record(state, att, moveName, "damage", chip);
       }
@@ -2748,6 +2754,8 @@
       const damage = ch ? Math.floor((m.damage * BATTLE.counterRate) / 100) : power;
       record(state, att, moveName, "damage", dealDamage(state, att, def, damage, backstepPunishable(def), moveName));
       const juggled = def.pose === POSE.LAUNCH; // 浮かされていたところに当たった（次の着地でダウン）
+      // 闇柱・極で縛られている所に当たった。BATTLE.holdOnce なら、闇柱・極でも縛り直さない（あいだにRCを挟んだときだけ縛り直す）
+      const reholdBlocked = !!def.hold && BATTLE.holdOnce && !def.hold.rc;
       const juggleLeft = juggled ? def.juggle - (echo ? 0 : 1) : 0; // このあとまだ何発当たるか
       // ver 0.17.0 の調整（BATTLE.airGroundDown）：1つの連続技の中で、地上にいるときに空中攻撃（空中の必殺技・空中から撃った飛び道具も）を
       // この回数受けたら、その1発でダウンする（低く浮くので追撃はできるが、同じ所に戻ってくり返すことはできない）
@@ -2875,7 +2883,7 @@
         def.vx = 0;
       }
       // 闇柱・極（ゲンマ）：浮かせた相手を柱の中で縛り、そのあと地面へ叩き落とす
-      if (m.hold && def.pose === POSE.LAUNCH && def.health > 0) {
+      if (m.hold && !reholdBlocked && def.pose === POSE.LAUNCH && def.health > 0) {
         def.hold = { left: m.hold.frames, rise: Math.round(m.hold.rise * S), slam: Math.round(m.hold.slam * S) };
         def.bounce = 0;
         def.slowFall = false;

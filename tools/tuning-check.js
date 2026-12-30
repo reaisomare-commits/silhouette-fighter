@@ -381,6 +381,34 @@ function gouDamage(viaStep, button, gap) {
   console.log("OK SC2の縛り: 縛っている間に SA5 が当たり、縛りが解ける");
 }
 
+// 15b. 縛られている相手に SC2 を重ねても縛り直さない（SC2 > SC2 > … の永久に見える動き対策）。間に RC を挟めば縛り直す
+{
+  const run = (rc) => {
+    const st = near(["genma4", "soma"], 60);
+    const [a, d] = st.fighters;
+    a.gauge = 3 * G.GAUGE_FULL;
+    const sc2 = B.SPECIAL | B.DOWN | B.HEAVY;
+    let rcAt = -1;
+    let reheld = false;
+    for (let i = 0; i < 400; i++) {
+      let inp = i === 0 ? sc2 : 0;
+      if (rc && rcAt < 0 && d.combo === 1 && st.hitstop === 0 && a.move === "pillarHeavy") (inp = B.CANCEL), (rcAt = i);
+      else if (rc && rcAt >= 0 && i === rcAt + SF.characters.BATTLE.cancel.freeze) inp = sc2;
+      else if (!rc && d.combo === 1 && st.hitstop === 0 && G.isFree(a) && a.onGround) inp = sc2;
+      const c = d.combo;
+      G.step(st, [inp, 0]);
+      if (d.combo === 2 && c === 1) {
+        reheld = !!d.hold;
+        break;
+      }
+    }
+    return reheld;
+  };
+  assert.ok(!run(false), "縛られている相手に SC2 が当たって、縛り直した");
+  assert.ok(run(true), "RC を挟んだのに SC2 で縛り直さない");
+  console.log("OK SC2の縛り直し: SC2 > SC2 は縛り直さず、SC2 > RC > SC2 は縛り直す");
+}
+
 // 16. 確認版の数字で探し直した連続技のデータ（src/core/combo-data.js）が、そのとおりにつながる。セットプレイのデータは知っている入力だけ
 {
   for (const f of ["combo", "combo-data", "setplay-data"]) require(`../src/core/${f}.js`);
@@ -407,3 +435,45 @@ function gouDamage(viaStep, button, gap) {
   }
   console.log(`OK 探し直したデータ: 連続技 ${routes}通りが今の数字でそのとおりにつながる、セットプレイ ${plans}通り`);
 }
+
+// 17. ソウマの空環気（JSA5・JSB5・JSC5）は、撃ってから reuse（45F）たつまで次を出せない。低いジャンプから撃ち続けても 45F に1発より速くならない
+{
+  const cycle = (delay) => {
+    const st = near(["soma", "gou4"], 300);
+    const f = st.fighters[0];
+    const shots = [];
+    let air = -1;
+    let prev = 0;
+    for (let i = 0; i < 400; i++) {
+      let inp = 0;
+      if (f.onGround && !(prev & B.JUMP)) inp = B.JUMP;
+      air = f.onGround ? -1 : air + 1;
+      if (air === delay) inp = B.SPECIAL | B.LIGHT;
+      prev = inp;
+      const n = st.projectiles.length;
+      G.step(st, [inp, 0]);
+      if (st.projectiles.length > n) shots.push(i);
+    }
+    return Math.min(...shots.slice(1).map((t, k) => t - shots[k]));
+  };
+  for (const delay of [0, 2, 6]) assert.ok(cycle(delay) >= 45, `空環気が ${cycle(delay)}F ごとに撃てる（跳んで ${delay}F 目）`);
+  assert.strictEqual(cycle(17), 53, "高い所からの空環気の間隔が変わった");
+  console.log("OK 空環気の連打: 低いジャンプから撃ち続けても 45F に1発まで（高いジャンプからは今までどおり 53F）");
+}
+
+// 18. トレーニングでは体力が1より下に減らない。体力が残り少なくても、A はダウンさせない（ver 0.17.1 までは、くり返し当てて体力が1になると全部の技でダウンした）
+for (const id of ["soma", "gou4", "genma4"]) {
+  const st = G.createGame(1, [id, id], { intro: false, training: true });
+  const [a, d] = st.fighters;
+  d.x = a.x + 80 * S;
+  d.health = 1;
+  let hit = false;
+  for (let i = 0; i < 60; i++) {
+    G.step(st, [i < 3 ? B.LIGHT : 0, 0]);
+    if (d.combo > 0) hit = true;
+    assert.ok(d.pose !== "down" && d.pose !== "launch", `${id}: 体力1の相手が A でダウンした`);
+    assert.ok(d.health >= 1, `${id}: トレーニングで体力が0になった`);
+  }
+  assert.ok(hit, `${id}: A が当たらなかった`);
+}
+console.log("OK トレーニングの体力: 残り1でも A はダウンさせない（体力は1で止まる）");

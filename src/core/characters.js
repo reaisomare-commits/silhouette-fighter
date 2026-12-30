@@ -416,9 +416,10 @@
         feintHeavy: { name: "落雷踵", kind: "special", startup: 26, active: 3, recovery: 22, hitAdv: 2, blockAdv: -8, damage: 85, guard: "high", hitbox: { x1: 10, x2: 82, y1: 40, y2: 150 }, push: 18, retreat: { from: 1, to: 11, speed: 4 }, lunge: { from: 15, to: 26, speed: 7 }, airBlock: false, airHit: "down", counter: { crumple: 22 } },
         // ---- 空中の必殺技（1回のジャンプで1回。後ろ＋必殺技は方向なしと同じ） ----
         // 方向なし：斜め下へ撃つ。弱＝急な角度、中＝45度くらい、強＝浅い角度で遠くまで
-        airShotLight: { name: "空環気・落", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 55, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 45, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 3.8, fall: 7.2, width: 34, height: 34, spawnX: 34, y: 50 } },
-        airShotMedium: { name: "空環気", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 60, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 45, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 6, fall: 5.6, width: 34, height: 34, spawnX: 40, y: 58 } },
-        airShotHeavy: { name: "空環気・遠", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 65, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 45, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 8, fall: 3.3, width: 34, height: 34, spawnX: 46, y: 66 } },
+        //   reuse＝撃ってから次の空環気を出せるまでのフレーム（ver 0.17.1：低いジャンプからの連打を防ぐ。連続技で2発使うときは79F以上空くので変わらない）
+        airShotLight: { name: "空環気・落", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 55, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 45, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, reuse: 45, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 3.8, fall: 7.2, width: 34, height: 34, spawnX: 34, y: 50 } },
+        airShotMedium: { name: "空環気", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 60, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 45, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, reuse: 45, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 6, fall: 5.6, width: 34, height: 34, spawnX: 40, y: 58 } },
+        airShotHeavy: { name: "空環気・遠", kind: "special", startup: 10, active: 1, recovery: null, hitAdv: 6, blockAdv: 0, damage: 65, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 45, y1: 40, y2: 100 }, push: 10, stall: "drift", landingLag: 6, reuse: 45, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 8, fall: 3.3, width: 34, height: 34, spawnX: 46, y: 66 } },
         // 前：弱＝攻撃しないで素早く真横へ（相手をすり抜けて裏に回れる。終わると相手の方を向き、空中攻撃を出せる）、中＝真横に突進、強＝斜め下へ突進
         airRushLight: { name: "空渡り", kind: "special", startup: 3, active: 0, recovery: null, damage: 0, guard: "mid", hitbox: null, push: 0, fly: { from: 3, to: 12, speed: 15 }, airTotal: 14, pass: true },
         airRushMedium: { name: "空雷肘・運", kind: "special", startup: 14, active: 7, recovery: null, hitAdv: "down", blockAdv: -10, damage: 80, guard: "mid", hitbox: { x1: 5, x2: 66, y1: 55, y2: 115 }, push: 14, fly: { from: 8, to: 20, speed: 11 }, landingLag: 14, carry: { push: 150 }, fall: "slow", airHit: "down", counter: { down: 15 } },
@@ -634,6 +635,7 @@
     airGroundDown: 3, // 1つの連続技で、地上にいるときに空中攻撃をこの回数受けたら、その1発でダウン（永久コンボ対策）。0 で前と同じ
     airDropInPlace: true, // 空中投げ（ゴウの空岩落とし）は、一緒に落ちて叩きつけずに、掴んだ所で相手を真下へ落とす
     holdFollowUp: true, // 闇柱・極（ゲンマ）で縛っている間も攻撃が当たる（当たると縛りが解けて落ちる）
+    holdOnce: true, // 縛られている相手に闇柱・極が当たっても縛り直さない（SC2 > SC2 > … で浮かせ続けないように）。縛っている間にRCを使えば縛り直せる。false で前と同じ
     preJumpDodge: true, // 投げ抜けできない投げ（岩落とし・金剛中の投げなど）は、踏み切り中の相手を掴めない。false で踏み切り中も掴む
     trapMid: true, // 罠（呪縛陣）を、しゃがみガードだけでなく立ちガードでも防げるようにする。false で前と同じ下段
     preJump: 3, // ジャンプの踏み切り（F）。この間は地上の立ち状態（投げは投げ抜けできる）で、そのあと空中へ。0 で前と同じ（押したフレームに跳ぶ）
