@@ -123,6 +123,8 @@
       reuseCool: 0, // 空中の飛び道具（ソウマの空環気）を次に出せるまでのフレーム（技の reuse）
       juggle: 0, // カウンターで浮かされて、落ちるまでにあと何発当たるか
       glide: null, // 運ばれている・位置が入れ替わっている途中 { t, from, to }
+      holdAway: false, // このフレームで相手と反対を押しているか（空中のゲージガードの判定に使う）
+      airSpecialBeaten: false, // 空中の必殺技の無敵が、相手の対空無敵の技に負けているか
       holdSpecial: false, // このフレームで必殺技ボタンを押しているか（ゲージガードの判定に使う）
       burstLocked: false, // 相手がゲージ技を出しているので、バーストを出せないか
       gaugeAct: null, // 押したキャンセル・バースト（"cancel"・"burst"）。止まっている間に押したら、動き出したときに出る
@@ -602,6 +604,8 @@
   // ゲージガードをしているか：必殺技ボタンを押したまま、ガードの構え・ガード硬直にいる間（ゲージがあるときだけ）
   function gaugeGuarding(f) {
     if (!fourButtons(f) || !f.holdSpecial || f.gauge <= 0) return false;
+    // 空中（BATTLE.gaugeGuard.air）：動ける状態で、相手と反対を押している間が構え
+    if (BATTLE.gaugeGuard.air && !f.onGround && f.pose === POSE.JUMP && isFree(f) && f.holdAway) return true;
     return f.pose === POSE.BLOCK || f.pose === POSE.GUARD_STAND || f.pose === POSE.GUARD_CROUCH;
   }
 
@@ -701,7 +705,17 @@
   // 影から飛び出す技（カゲの朧月）・切り返しの技（ソウマの天衝掌・極）の出だしの無敵中か
   function emergeInvincible(f) {
     const m = moveData(f);
-    return !!(m && m.emergeInvincible && f.moveFrame <= m.emergeInvincible);
+    return !!(m && m.emergeInvincible && f.moveFrame <= m.emergeInvincible && !f.airSpecialBeaten);
+  }
+
+  // 空中で出す必殺技か（4ボタンのキャラ。空中から撃つ球・突進・空中の対空も）
+  function isAirSpecial(charId, name) {
+    return !!name && isAirMove(name) && CHARACTERS[charId].buttons === 4 && CHARACTERS[charId].moves[name].kind === "special";
+  }
+  // 地上の対空無敵の技（天衝掌・つかみ上げ・闇柱）を出していて、当たる時間が終わっていないか（BATTLE.antiAirBeats）
+  function beatsAirSpecials(f) {
+    const m = moveData(f);
+    return BATTLE.antiAirBeats && fourButtons(f) && !!m && !m.super && m.kind !== "super" && !isAirMove(f.move) && !!(m.airInvincible || m.emergeInvincible) && f.moveFrame < m.startup + m.active;
   }
 
   // 影潜り（カゲ）で無敵になっているか（潜り始めの少しあとから、出るまで）
@@ -1046,6 +1060,8 @@
     f.holdBack = back;
     f.holdX = holdForward === holdBack ? 0 : holdForward ? f.facing : -f.facing;
     f.holdDown = down;
+    const foe = state.fighters[1 - state.fighters.indexOf(f)];
+    f.holdAway = f.holdX !== 0 && f.holdX === (Math.sign(f.x - foe.x) || -f.facing); // 相手と反対を押しているか（空中のゲージガード）
 
     // 攻撃・ジャンプ・2回押しは先行入力として覚える（動けるならこのフレームですぐ出る）
     registerPresses(f, input);
@@ -2689,7 +2705,9 @@
     const hitAdv = midMulti ? multi.hitAdv : midSuper ? 0 : m.hitAdv;
     // ゲージガードは、ふつうのガードより大きく離れる
     const gg = blocked && gaugeGuarding(def);
-    const pushPx = midMulti ? multi.push : midSuper ? 4 : gg ? (m.push * BATTLE.gaugeGuard.push) / 100 + BATTLE.gaugeGuard.pushAdd : m.push;
+    const ggRule = BATTLE.gaugeGuard;
+    // 飛び道具のゲージガードは離れずに、硬直が短くなる（BATTLE.gaugeGuard.projectileStun）
+    const pushPx = midMulti ? multi.push : midSuper ? 4 : gg && !(proj && ggRule.projectileStun) ? (m.push * BATTLE.gaugeGuard.push) / 100 + BATTLE.gaugeGuard.pushAdd : m.push;
     // のけぞり・ガード硬直の長さは、硬直差がそのとおりになるように決める。
     // 空中攻撃は「着地して着地硬直が終わるまで」を数え、低い所で当てたときに表どおりになる
     const base = proj
@@ -2728,7 +2746,11 @@
       }
       // 最大までためた技は、ガードされたときの硬直差が変わる
       const blockAdv = !proj && fullCharge(att) && m.charge.full.blockAdv !== undefined ? m.charge.full.blockAdv : m.blockAdv;
-      def.stun = Math.max(1, base + blockAdv, echo ? oldStun : 0);
+      let stun = base + blockAdv;
+      if (gg && proj && !midMulti) stun -= ggRule.projectileStun;
+      // 昇りの空中弱は、ガードした側が先に動ける（次の空中攻撃を対空で落とせる）
+      if (BATTLE.riseLightStun && !proj && moveName === "airLight" && fourButtons(att) && def.onGround && att.vy <= 0) stun = Math.min(stun, BATTLE.riseLightStun);
+      def.stun = Math.max(1, stun, echo ? oldStun : 0);
       def.vx = 0;
       if (!def.onGround) {
         // 空中ガード：少し浮き直して後ろへ離れる
@@ -2899,9 +2921,16 @@
         const push = pushPx * S;
         const limits = stageLimits(def);
         const room = dir === 1 ? limits.max - def.x : def.x - limits.min;
-        const defPush = Math.min(Math.trunc((push * BLOCK_PUSH_DEF) / 100), Math.max(0, room));
-        if (def.onGround) def.pushVx = (dir * defPush) / 5;
-        att.pushVx = (-dir * (push - (def.onGround ? defPush : 0))) / 5;
+        let defPush = Math.min(Math.trunc((push * (gg ? ggRule.share : BLOCK_PUSH_DEF)) / 100), Math.max(0, room));
+        if (gg && ggRule.both && !echo) {
+          // ゲージガード：攻めた側が下がれない分は、守った側が下がる
+          const al = stageLimits(att);
+          const attRoom = Math.max(0, dir === 1 ? att.x - al.min : al.max - att.x);
+          defPush = Math.min(Math.max(defPush, push - attRoom), Math.max(0, room));
+        }
+        const moves = def.onGround || (gg && ggRule.air); // 空中のゲージガードでも、守った側が下がる
+        if (moves) def.pushVx = Math.trunc((dir * defPush) / 5);
+        att.pushVx = Math.trunc((-dir * (push - (moves ? defPush : 0))) / 5);
       }
       // 何回も当たる飛び道具は、ガードしている相手を押し出していく
       else if (multi) def.pushVx = (Math.sign(proj.vx) * pushPx * S) / 5;
@@ -2989,6 +3018,8 @@
   function checkHits(state) {
     checkBurst(state);
     const hits = [];
+    // 地上の対空無敵の技には、空中の必殺技の無敵が効かない
+    state.fighters.forEach((f, i) => (f.airSpecialBeaten = !f.onGround && isAirSpecial(f.charId, f.move) && beatsAirSpecials(state.fighters[1 - i])));
     for (let i = 0; i < 2; i++) {
       const att = state.fighters[i];
       const def = state.fighters[1 - i];
@@ -2997,18 +3028,18 @@
       if (box && (moveData(att).shockwave || moveData(att).groundOnly) && !def.onGround) continue; // 地面だけに当たる技（跳んだ相手には当たらない）
       const body = box && touching(box, def);
       // つかみ上げ（ゴウ）の出だしは、空中の相手の攻撃が当たらない
-      if (body && !att.onGround && airInvincible(def)) continue;
+      if (body && !att.onGround && (airInvincible(def) || att.airSpecialBeaten)) continue;
       if (body) hits.push({ att, def, m: moveData(att), box, body, p: null, rank: hitRank(att.move), name: att.move });
       // 分身（カゲ）の攻撃：影の半分のダメージ
       const c = att.clone;
       const cbox = c && hitbox(c);
       const cbody = cbox && touching(cbox, def);
-      if (cbody && !(!c.onGround && airInvincible(def))) hits.push({ att: c, def, m: cloneMove(c.charId, c.move), box: cbox, body: cbody, p: null, rank: hitRank(c.move), name: c.move });
+      if (cbody && !(!c.onGround && (airInvincible(def) || (isAirSpecial(c.charId, c.move) && beatsAirSpecials(def))))) hits.push({ att: c, def, m: cloneMove(c.charId, c.move), box: cbox, body: cbody, p: null, rank: hitRank(c.move), name: c.move });
       // 影重ねの影の攻撃
       const e = att.echo && att.echo.now;
       const ebox = e && echoBox(e, def);
       const ebody = ebox && touching(ebox, def);
-      if (ebody) hits.push({ att: e, def, m: cloneMove(e.charId, e.move), box: ebox, body: ebody, p: null, rank: hitRank(e.move), name: e.move });
+      if (ebody && !(isAirSpecial(e.charId, e.move) && beatsAirSpecials(def))) hits.push({ att: e, def, m: cloneMove(e.charId, e.move), box: ebox, body: ebody, p: null, rank: hitRank(e.move), name: e.move });
     }
     for (const p of state.projectiles) {
       const att = p.clone ? cloneShooter(state, p) : state.fighters[p.owner];
@@ -3018,6 +3049,14 @@
       if (p.cooldown > 0) continue; // 何回も当たる飛び道具の、次に当たれるまで
       if (p.trap && !def.onGround) continue; // 罠（呪縛陣）は地面にいる相手にだけ当たる
       const box = projectileBox(p);
+      // 空中から撃った球は、地上の対空無敵の技の体か当たる範囲に触れたら消える
+      if (isAirSpecial(att.charId, p.move) && beatsAirSpecials(def)) {
+        if ([launchBox(def), hitbox(def), grabBox(def)].some((b) => b && overlap(box, b))) {
+          p.dead = true;
+          state.effects.push({ kind: "block", x: p.x / S, y: p.y / S, life: 12 });
+        }
+        continue;
+      }
       // 何回も当たる飛び道具は、空中でやられている相手（ふつうは攻撃が当たらない）にも当たり続ける
       const juggled = p.strong && def.pose === POSE.LAUNCH ? launchBox(def) : null;
       const body = touching(box, def) || (juggled && overlap(box, juggled) ? juggled : null);
