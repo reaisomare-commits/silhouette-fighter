@@ -54,11 +54,15 @@
       body.touch-on.records-open #touch { display: none; }
       #touch { position: fixed; inset: 0; pointer-events: none; z-index: 10; --u: min(13vh, 7.2vw); }
       #touch > * { pointer-events: auto; }
-      .t-pad { position: absolute; left: calc(env(safe-area-inset-left) + 2.5vw); bottom: 5vh; width: calc(var(--u) * 3.1); height: calc(var(--u) * 3.1); border-radius: 50%; touch-action: none; }
-      .t-pad-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(255, 216, 160, 0.35); background: rgba(20, 14, 10, 0.28);
-        background-image: radial-gradient(circle, transparent 30%, rgba(255,216,160,0.08) 31%, transparent 60%); }
-      .t-pad-knob { position: absolute; left: 50%; top: 50%; width: calc(var(--u) * 1.2); height: calc(var(--u) * 1.2); margin: calc(var(--u) * -0.6) 0 0 calc(var(--u) * -0.6);
-        border-radius: 50%; background: rgba(255, 216, 160, 0.35); border: 2px solid rgba(255, 216, 160, 0.6); pointer-events: none; }
+      .t-pad { position: absolute; left: calc(env(safe-area-inset-left) + 2.5vw); bottom: 5vh; width: calc(var(--u) * 3); height: calc(var(--u) * 3); touch-action: none; }
+      /* 十字キー：テンキーの 8・4・6・2 の位置に1マスずつ */
+      .t-key { position: absolute; width: 33.4%; height: 33.4%; display: flex; align-items: center; justify-content: center; box-sizing: border-box; pointer-events: none;
+        background: rgba(20, 14, 10, 0.4); border: 2px solid rgba(255, 216, 160, 0.55); color: #ffe6c4; font-size: calc(var(--u) * 0.4); border-radius: 8px; }
+      .t-key.on { background: rgba(255, 190, 110, 0.55); color: #fff; }
+      .t-key8 { left: 33.3%; top: 0; }
+      .t-key4 { left: 0; top: 33.3%; }
+      .t-key6 { left: 66.6%; top: 33.3%; }
+      .t-key2 { left: 33.3%; top: 66.6%; }
       .t-pause { position: absolute; top: calc(env(safe-area-inset-top) + 2vh); left: calc(env(safe-area-inset-left) + 1.5vw); width: calc(var(--u) * 0.9); height: calc(var(--u) * 0.7);
         border-radius: 8px; border: 1px solid rgba(255, 216, 160, 0.5); background: rgba(20, 14, 10, 0.45); color: #ffd8a0; font: bold 14px sans-serif; padding: 0; }
       #touch[data-mode="menu"] .t-pause { display: none; }

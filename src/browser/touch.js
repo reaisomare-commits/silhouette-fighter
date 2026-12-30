@@ -18,13 +18,12 @@
     const layer = doc.createElement("div");
     layer.id = "touch";
     layer.innerHTML = `
-      <div class="t-pad"><div class="t-pad-ring"></div><div class="t-pad-knob"></div></div>
+      <div class="t-pad">${[["8", "▲"], ["4", "◀"], ["6", "▶"], ["2", "▼"]].map(([n, a]) => `<div class="t-key t-key${n}" data-n="${n}">${a}</div>`).join("")}</div>
       <button class="t-pause" type="button" aria-label="一時停止">II</button>
       <div class="t-buttons">${BUTTONS.map((b) => `<div class="t-btn t-${b.id}${b.small ? " t-small" : ""}" data-id="${b.id}"><span>${b.label}</span>${b.menuLabel ? `<small>${b.menuLabel}</small>` : ""}</div>`).join("")}</div>
       <div class="t-rotate">スマホを横にしてください</div>`;
     doc.body.appendChild(layer);
     const pad = layer.querySelector(".t-pad");
-    const knob = layer.querySelector(".t-pad-knob");
     const els = {};
     layer.querySelectorAll(".t-btn").forEach((el) => (els[el.dataset.id] = el));
 
@@ -43,25 +42,15 @@
     let dir = { x: 0, y: 0 }; // x：-1 左 / 1 右、y：-1 上 / 1 下（画面の向き。前・後ろは計算部分が向きで決める）
     let mode = "battle"; // "battle"（一時停止ボタンだけ）か "menu"（方向と A・B）
 
+    // 十字キー（テンキーの並び：8＝上、4＝左、6＝右、2＝下）。3×3のマスのどこを押しているかで決める。
+    // 角と真ん中は何も押していない（斜めはメニューで使わないので、押しまちがいを防ぐ）
     function padDir(e) {
       const r = pad.getBoundingClientRect();
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
-      const dx = e.clientX - cx;
-      const dy = e.clientY - cy;
-      const dead = r.width * 0.12;
-      // つまみを指の方へ動かす（輪の外には出さない）
-      const len = Math.hypot(dx, dy);
-      const max = r.width * 0.32;
-      const k = len > max ? max / len : 1;
-      knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
-      if (len < dead) return { x: 0, y: 0 };
-      // 8方向（45度ずつ）
-      const a = Math.atan2(dy, dx); // 右が0、下がプラス
-      const sector = Math.round(a / (Math.PI / 4)); // -4〜4
-      const table = { 0: [1, 0], 1: [1, 1], 2: [0, 1], 3: [-1, 1], 4: [-1, 0], "-4": [-1, 0], "-3": [-1, -1], "-2": [0, -1], "-1": [1, -1] };
-      const [x, y] = table[sector];
-      return { x, y };
+      const col = Math.floor(((e.clientX - r.left) / r.width) * 3);
+      const row = Math.floor(((e.clientY - r.top) / r.height) * 3);
+      const n = { "1,0": "8", "0,1": "4", "2,1": "6", "1,2": "2" }[`${col},${row}`];
+      pad.querySelectorAll(".t-key").forEach((k) => k.classList.toggle("on", k.dataset.n === n));
+      return { 8: { x: 0, y: -1 }, 4: { x: -1, y: 0 }, 6: { x: 1, y: 0 }, 2: { x: 0, y: 1 } }[n] || { x: 0, y: 0 };
     }
 
     // 指の下にあるボタン。2つのボタンの間（両方の端から少しの所）なら両方
@@ -158,7 +147,7 @@
       if (!f) return;
       fingers.delete(e.pointerId);
       if (f.kind === "pad") {
-        knob.style.transform = "";
+        pad.querySelectorAll(".t-key").forEach((k) => k.classList.remove("on"));
         setDir({ x: 0, y: 0 });
       } else refreshPressed();
     }
@@ -193,7 +182,7 @@
     function releaseAll() {
       fingers.clear();
       dir = { x: 0, y: 0 };
-      knob.style.transform = "";
+      pad.querySelectorAll(".t-key").forEach((k) => k.classList.remove("on"));
       refreshPressed();
       if (menuRepeat) clearInterval(menuRepeat.timer), clearTimeout(menuRepeat.wait);
       menuRepeat = null;
