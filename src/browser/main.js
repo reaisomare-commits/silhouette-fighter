@@ -24,8 +24,10 @@
   const menu = SF.menu.createMenu(loadUnlocked());
   const sound = SF.sound.createSound();
   const canvas = document.getElementById("screen");
-  // スマホ・タブレットの画面ボタン（タッチできる端末だけ出す）
+  // スマホ・タブレットの画面ボタン（タッチできる端末だけ出す）。スマホはCPU同士の対戦を観るためのものなので、
+  // 対戦のしかたは「CPU VS CPU（観戦）」から始める
   const touch = SF.touch.createTouch();
+  if (touch.enabled) menu.picks.versus.type = SF.menu.VS_TYPES.findIndex((t) => t.id === "cvc");
 
   // ---- キーコンフィグ：割り当てはこのブラウザ（localStorage）に保存する ----
   const KC = SF.keyconfig;

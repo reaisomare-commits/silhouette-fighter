@@ -9,7 +9,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <meta name="apple-mobile-web-app-title" content="DUSK DUEL" />
     <title>DUSK DUEL</title>
-    <meta name="claude:search" content="夕焼けの荒野で影の格闘家たちが戦う、ブラウザで遊ぶ2D格闘ゲーム。キーボードか、スマホの画面ボタン（方向と A・B・C・S など）で操作し、CPUと対戦したりトレーニングしたりする。" />
+    <meta name="claude:search" content="夕焼けの荒野で影の格闘家たちが戦う、ブラウザで遊ぶ2D格闘ゲーム。キーボードで操作してCPUと対戦したりトレーニングしたりする。スマホでは画面ボタンでメニューを選び、CPU同士の対戦を観戦できる。" />
     <style>
       html, body { margin: 0; height: 100%; background: #111; color: #ddd; font-family: sans-serif; }
       body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; box-sizing: border-box; }
@@ -62,30 +62,16 @@
       .t-pause { position: absolute; top: calc(env(safe-area-inset-top) + 2vh); left: calc(env(safe-area-inset-left) + 1.5vw); width: calc(var(--u) * 0.9); height: calc(var(--u) * 0.7);
         border-radius: 8px; border: 1px solid rgba(255, 216, 160, 0.5); background: rgba(20, 14, 10, 0.45); color: #ffd8a0; font: bold 14px sans-serif; padding: 0; }
       #touch[data-mode="menu"] .t-pause { display: none; }
-      .t-buttons { position: absolute; right: calc(env(safe-area-inset-right) + 2vw); bottom: 4vh; width: calc(var(--u) * 5.1); height: calc(var(--u) * 4.2); touch-action: none; }
+      .t-buttons { position: absolute; right: calc(env(safe-area-inset-right) + 2vw); bottom: 4vh; width: calc(var(--u) * 2.2); height: calc(var(--u) * 1.1); touch-action: none; }
       .t-btn { position: absolute; width: var(--u); height: var(--u); border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center;
         background: rgba(20, 14, 10, 0.3); border: 2px solid rgba(255, 216, 160, 0.5); color: #ffe6c4; font: bold calc(var(--u) * 0.36) sans-serif; box-sizing: border-box; pointer-events: none; }
-      .t-btn small { font-size: calc(var(--u) * 0.2); font-weight: normal; display: none; }
+      .t-btn small { font-size: calc(var(--u) * 0.2); font-weight: normal; }
       .t-btn.on { background: rgba(255, 190, 110, 0.55); color: #fff; }
-      .t-btn.t-small { width: calc(var(--u) * 0.72); height: calc(var(--u) * 0.72); font-size: calc(var(--u) * 0.26); border-color: rgba(200, 200, 255, 0.45); color: #dfe0ff; }
-      .t-btn.t-S, .t-btn.t-SA, .t-btn.t-SB, .t-btn.t-SC { border-color: rgba(255, 140, 120, 0.6); color: #ffd0c4; }
-      /* 下の段：T A B C、中の段：S SA SB SC、上の段：RC BU 1G 3G GG（右から左へ） */
-      .t-A { left: calc(var(--u) * 1.05); bottom: 0; }
-      .t-B { left: calc(var(--u) * 2.1); bottom: 0; }
-      .t-C { left: calc(var(--u) * 3.15); bottom: 0; }
-      .t-T { left: calc(var(--u) * 0.22); bottom: calc(var(--u) * 0.14); }
-      .t-S { left: calc(var(--u) * 0); bottom: calc(var(--u) * 1.1); }
-      .t-SA { left: calc(var(--u) * 1.05); bottom: calc(var(--u) * 1.1); }
-      .t-SB { left: calc(var(--u) * 2.1); bottom: calc(var(--u) * 1.1); }
-      .t-SC { left: calc(var(--u) * 3.15); bottom: calc(var(--u) * 1.1); }
-      .t-GG { left: calc(var(--u) * 0.1); bottom: calc(var(--u) * 2.3); }
-      .t-RC { left: calc(var(--u) * 1.2); bottom: calc(var(--u) * 2.3); }
-      .t-BU { left: calc(var(--u) * 2.1); bottom: calc(var(--u) * 2.3); }
-      .t-G1 { left: calc(var(--u) * 3.0); bottom: calc(var(--u) * 2.3); }
-      .t-G3 { left: calc(var(--u) * 3.9); bottom: calc(var(--u) * 2.3); }
-      /* メニューのときは、方向と A（決定）・B（もどる）だけ */
-      #touch[data-mode="menu"] .t-btn:not(.t-A):not(.t-B) { display: none; }
-      #touch[data-mode="menu"] .t-btn small { display: block; }
+      .t-btn small { display: block; }
+      .t-A { left: calc(var(--u) * 0); bottom: 0; }
+      .t-B { left: calc(var(--u) * 1.15); bottom: 0; }
+      /* 試合中（観戦中）は、一時停止ボタンだけ */
+      #touch[data-mode="battle"] .t-pad, #touch[data-mode="battle"] .t-buttons { display: none; }
       .t-rotate { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.88); color: #ffd8a0; font-size: 20px; align-items: center; justify-content: center; text-align: center; }
       @media (orientation: portrait) { body.touch-on #touch .t-rotate { display: flex; } }
     </style>

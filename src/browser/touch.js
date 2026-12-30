@@ -1,28 +1,13 @@
-// スマホ・タブレットの画面ボタン（確認版）。
-// 試合中は、押しているボタンをキーボードと同じ「ボタンのビット」で返す（計算部分はキーボードと区別しない）。
-// メニュー・資料・一時停止のときは、矢印キー・Enter・Esc を押したことにして、キーボードと同じ道を通す。
-//
-// 左：方向（指を置いた所から8方向。上の3方向＝ジャンプ）。右：A B C、S と SA SB SC、T、RC、BU、1G、3G、GG。上の真ん中：一時停止。
-// 指をすべらせると、指の下のボタンに切り替わる（A から B へすべらせる、など）。2つのボタンの間を押すと両方押したことになる。
+// スマホ・タブレットの画面ボタン。スマホでは自分で戦う操作はむずかしいので、CPU同士の対戦（観戦）を見るためのもの。
+// メニュー・資料・一時停止では、左の方向と A（決定）・B（もどる）を出し、矢印キー・Enter・Esc を押したことにする（キーボードと同じ道を通る）。
+// 試合中は左上の一時停止ボタンだけを出す。試合の入力（read）はいつも 0（戦うボタンはない）。
 (function (root) {
   const SF = (root.SF = root.SF || {});
-  const { BUTTON } = SF.input;
 
-  // 右側のボタン。menu＝メニューのときの役目（ないものはメニューでは隠す）
+  // 右側のボタン。menu＝押したことにするキー
   const BUTTONS = [
-    { id: "A", label: "A", bit: BUTTON.LIGHT, menu: "Enter", menuLabel: "決定" },
-    { id: "B", label: "B", bit: BUTTON.MEDIUM, menu: "Escape", menuLabel: "もどる" },
-    { id: "C", label: "C", bit: BUTTON.HEAVY },
-    { id: "T", label: "T", bit: BUTTON.THROW, small: true },
-    { id: "S", label: "S", bit: BUTTON.SPECIAL },
-    { id: "SA", label: "SA", bit: BUTTON.SPECIAL_LIGHT },
-    { id: "SB", label: "SB", bit: BUTTON.SPECIAL_MEDIUM },
-    { id: "SC", label: "SC", bit: BUTTON.SPECIAL_HEAVY },
-    { id: "RC", label: "RC", bit: BUTTON.CANCEL, small: true },
-    { id: "BU", label: "BU", bit: BUTTON.BURST, small: true },
-    { id: "G1", label: "1G", bit: BUTTON.SUPER1, small: true },
-    { id: "G3", label: "3G", bit: BUTTON.SUPER3, small: true },
-    { id: "GG", label: "GG", bit: BUTTON.GAUGE_GUARD, small: true },
+    { id: "A", label: "A", menu: "Enter", menuLabel: "決定" },
+    { id: "B", label: "B", menu: "Escape", menuLabel: "もどる" },
   ];
 
   const isTouchDevice = () => (root.matchMedia && root.matchMedia("(pointer: coarse)").matches) || "ontouchstart" in root;
@@ -56,8 +41,7 @@
     // 方向の指：{ kind: "pad", x, y }（方向は dir に入る）。ボタンの指：{ kind: "btn", ids: [...] }
     const fingers = new Map();
     let dir = { x: 0, y: 0 }; // x：-1 左 / 1 右、y：-1 上 / 1 下（画面の向き。前・後ろは計算部分が向きで決める）
-    let tapped = 0; // 1フレームより短い押しも取りこぼさない
-    let mode = "battle"; // "battle" か "menu"。メニューの間は A=決定・B=もどる、C などは隠す
+    let mode = "battle"; // "battle"（一時停止ボタンだけ）か "menu"（方向と A・B）
 
     function padDir(e) {
       const r = pad.getBoundingClientRect();
@@ -184,28 +168,12 @@
       dir = d;
       pad.dataset.dir = `${d.x},${d.y}`;
       if (mode === "menu") menuDir(d);
-      else tapped |= dirBits(d);
-    }
-    function dirBits(d) {
-      let bits = 0;
-      if (d.x < 0) bits |= BUTTON.LEFT;
-      if (d.x > 0) bits |= BUTTON.RIGHT;
-      if (d.y > 0) bits |= BUTTON.DOWN;
-      if (d.y < 0) bits |= BUTTON.JUMP;
-      return bits;
     }
     function pressButtons(ids, old) {
       refreshPressed();
       const fresh = ids.filter((id) => !old.includes(id));
-      if (mode === "menu") {
-        for (const id of fresh) {
-          const b = BUTTONS.find((x) => x.id === id);
-          if (b.menu) sendKey(b.menu, false);
-        }
-        return;
-      }
-      for (const id of fresh) tapped |= BUTTONS.find((x) => x.id === id).bit;
-      if (fresh.length && navigator.vibrate) navigator.vibrate(8);
+      if (mode !== "menu") return;
+      for (const id of fresh) sendKey(BUTTONS.find((x) => x.id === id).menu, false);
     }
 
     layer.addEventListener("pointerdown", onDown);
@@ -225,7 +193,6 @@
     function releaseAll() {
       fingers.clear();
       dir = { x: 0, y: 0 };
-      tapped = 0;
       knob.style.transform = "";
       refreshPressed();
       if (menuRepeat) clearInterval(menuRepeat.timer), clearTimeout(menuRepeat.wait);
@@ -246,13 +213,9 @@
         // 切り替わった瞬間に押していたものは、次のモードへ持ち越さない
         releaseAll();
       },
-      // 試合中に押しているボタン（ビット）
+      // 試合の入力。戦うボタンはないので、いつも何も押していない
       read() {
-        if (mode !== "battle") return 0;
-        let input = tapped | dirBits(dir);
-        tapped = 0;
-        for (const f of fingers.values()) if (f.kind === "btn") for (const id of f.ids) input |= BUTTONS.find((x) => x.id === id).bit;
-        return input;
+        return 0;
       },
     };
   }
