@@ -120,6 +120,7 @@
       strongAge: 99, // 今押している中・強より前に、中か強を押してからのフレーム
       throwBack: false, // 今の投げが後ろ投げか
       cancelCool: 0, // 次のキャンセルを使えるまでのフレーム
+      reuseCool: 0, // 空中の飛び道具（ソウマの空環気）を次に出せるまでのフレーム（技の reuse）
       juggle: 0, // カウンターで浮かされて、落ちるまでにあと何発当たるか
       glide: null, // 運ばれている・位置が入れ替わっている途中 { t, from, to }
       holdSpecial: false, // このフレームで必殺技ボタンを押しているか（ゲージガードの判定に使う）
@@ -304,6 +305,7 @@
     if (isAirMove(name)) f.airAttackUsed = true;
     if (name === "airLight") f.airLights += 1;
     const am = CHARACTERS[f.charId].moves[name];
+    if (am.reuse) f.reuseCool = am.reuse;
     if (am.stall || am.fly) {
       // 空中の必殺技は、出る前にふわっと止まる
       f.vy = 0;
@@ -791,9 +793,10 @@
     return null;
   }
   // 4ボタンのキャラの必殺技。飛び道具がもう画面にあれば出せない（null）
+  //   reuse の付いた技（ソウマの空環気）は、前に撃ってから reuse フレームたつまで出せない（null）
   function special4(state, f, name) {
     const m = CHARACTERS[f.charId].moves[name];
-    return !m || (m.projectile && !m.projectile.trap && hasProjectile(state, f)) ? null : name;
+    return !m || (m.projectile && !m.projectile.trap && hasProjectile(state, f)) || (m.reuse && f.reuseCool > 0) ? null : name;
   }
 
   // 空中で必殺技を押したときに出る技の名前。1回のジャンプで1回だけ。飛び道具がもう画面にあれば出せない（null）
@@ -1060,6 +1063,7 @@
     }
     if (f.move && f.moveHit) f.cancelCool = 0;
     else if (f.cancelCool > 0) f.cancelCool -= 1;
+    if (f.reuseCool > 0) f.reuseCool -= 1;
     if (f.pose === POSE.LAUNCH && f.juggleTime > 0) f.juggleTime -= 1;
     if (f.guardAge < 99) f.guardAge += 1;
     if (f.buffTimer > 0) f.buffTimer -= 1;
