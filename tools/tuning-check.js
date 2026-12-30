@@ -460,3 +460,20 @@ function gouDamage(viaStep, button, gap) {
   assert.strictEqual(cycle(17), 53, "高い所からの空環気の間隔が変わった");
   console.log("OK 空環気の連打: 低いジャンプから撃ち続けても 45F に1発まで（高いジャンプからは今までどおり 53F）");
 }
+
+// 18. トレーニングでは体力が1より下に減らない。体力が残り少なくても、A はダウンさせない（ver 0.17.1 までは、くり返し当てて体力が1になると全部の技でダウンした）
+for (const id of ["soma", "gou4", "genma4"]) {
+  const st = G.createGame(1, [id, id], { intro: false, training: true });
+  const [a, d] = st.fighters;
+  d.x = a.x + 80 * S;
+  d.health = 1;
+  let hit = false;
+  for (let i = 0; i < 60; i++) {
+    G.step(st, [i < 3 ? B.LIGHT : 0, 0]);
+    if (d.combo > 0) hit = true;
+    assert.ok(d.pose !== "down" && d.pose !== "launch", `${id}: 体力1の相手が A でダウンした`);
+    assert.ok(d.health >= 1, `${id}: トレーニングで体力が0になった`);
+  }
+  assert.ok(hit, `${id}: A が当たらなかった`);
+}
+console.log("OK トレーニングの体力: 残り1でも A はダウンさせない（体力は1で止まる）");
