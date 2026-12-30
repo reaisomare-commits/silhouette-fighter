@@ -2,8 +2,14 @@
 <html lang="ja">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <!-- iPhone で「ホーム画面に追加」して開くと、アドレスバーなしの全画面になる -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="DUSK DUEL" />
     <title>DUSK DUEL</title>
+    <meta name="claude:search" content="夕焼けの荒野で影の格闘家たちが戦う、ブラウザで遊ぶ2D格闘ゲーム。キーボードで操作してCPUと対戦したりトレーニングしたりする。スマホでは画面ボタンでメニューを選び、CPU同士の対戦を観戦できる。" />
     <style>
       html, body { margin: 0; height: 100%; background: #111; color: #ddd; font-family: sans-serif; }
       body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; box-sizing: border-box; }
@@ -36,6 +42,42 @@
       .page thead th { color: #ffd8a0; font-weight: normal; border-bottom: 1px solid #666; }
       .page tbody th { text-align: left; font-weight: normal; color: #fff; }
       .page thead th:first-child { text-align: left; }
+
+      /* スマホ・タブレットの画面ボタン（touch.js）。タッチできる端末のときだけ body に touch-on が付く */
+      #touch { display: none; }
+      body.touch-on { padding: 0; gap: 0; overflow: hidden; position: fixed; inset: 0; touch-action: none;
+        -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+      body.touch-on > canvas { width: min(100vw, calc(100dvh * 16 / 9)); max-width: none; height: auto; }
+      body.touch-on > p { display: none; }
+      body.touch-on #touch { display: block; }
+      body.touch-on.records-open { position: static; overflow: auto; touch-action: auto; padding: 16px; -webkit-user-select: auto; user-select: auto; }
+      body.touch-on.records-open #touch { display: none; }
+      #touch { position: fixed; inset: 0; pointer-events: none; z-index: 10; --u: min(13vh, 7.2vw); }
+      #touch > * { pointer-events: auto; }
+      .t-pad { position: absolute; left: calc(env(safe-area-inset-left) + 2.5vw); bottom: 5vh; width: calc(var(--u) * 3); height: calc(var(--u) * 3); touch-action: none; }
+      /* 十字キー：テンキーの 8・4・6・2 の位置に1マスずつ */
+      .t-key { position: absolute; width: 33.4%; height: 33.4%; display: flex; align-items: center; justify-content: center; box-sizing: border-box; pointer-events: none;
+        background: rgba(20, 14, 10, 0.4); border: 2px solid rgba(255, 216, 160, 0.55); color: #ffe6c4; font-size: calc(var(--u) * 0.4); border-radius: 8px; }
+      .t-key.on { background: rgba(255, 190, 110, 0.55); color: #fff; }
+      .t-key8 { left: 33.3%; top: 0; }
+      .t-key4 { left: 0; top: 33.3%; }
+      .t-key6 { left: 66.6%; top: 33.3%; }
+      .t-key2 { left: 33.3%; top: 66.6%; }
+      .t-pause { position: absolute; top: calc(env(safe-area-inset-top) + 2vh); left: calc(env(safe-area-inset-left) + 1.5vw); width: calc(var(--u) * 0.9); height: calc(var(--u) * 0.7);
+        border-radius: 8px; border: 1px solid rgba(255, 216, 160, 0.5); background: rgba(20, 14, 10, 0.45); color: #ffd8a0; font: bold 14px sans-serif; padding: 0; }
+      #touch[data-mode="menu"] .t-pause { display: none; }
+      .t-buttons { position: absolute; right: calc(env(safe-area-inset-right) + 2vw); bottom: 4vh; width: calc(var(--u) * 2.2); height: calc(var(--u) * 1.1); touch-action: none; }
+      .t-btn { position: absolute; width: var(--u); height: var(--u); border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        background: rgba(20, 14, 10, 0.3); border: 2px solid rgba(255, 216, 160, 0.5); color: #ffe6c4; font: bold calc(var(--u) * 0.36) sans-serif; box-sizing: border-box; pointer-events: none; }
+      .t-btn small { font-size: calc(var(--u) * 0.2); font-weight: normal; }
+      .t-btn.on { background: rgba(255, 190, 110, 0.55); color: #fff; }
+      .t-btn small { display: block; }
+      .t-A { left: calc(var(--u) * 0); bottom: 0; }
+      .t-B { left: calc(var(--u) * 1.15); bottom: 0; }
+      /* 試合中（観戦中）は、一時停止ボタンだけ */
+      #touch[data-mode="battle"] .t-pad, #touch[data-mode="battle"] .t-buttons { display: none; }
+      .t-rotate { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.88); color: #ffd8a0; font-size: 20px; align-items: center; justify-content: center; text-align: center; }
+      @media (orientation: portrait) { body.touch-on #touch .t-rotate { display: flex; } }
     </style>
   </head>
   <body>
@@ -140,6 +182,7 @@
     <script src="src/core/menu.js"></script>
     <script src="src/core/autobattle.js"></script>
     <script src="src/browser/keyboard.js"></script>
+    <script src="src/browser/touch.js"></script>
     <script src="src/browser/renderer.js"></script>
     <script src="src/browser/sound.js"></script>
     <script src="src/browser/autobattle-page.js"></script>
