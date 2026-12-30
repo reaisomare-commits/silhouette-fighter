@@ -595,3 +595,53 @@ console.log("OK トレーニングの体力: 残り1でも A はダウンさせ�
   BATTLE.antiAirBeats = true;
   console.log("OK 対空無敵: 3キャラの SA2 が、空中の必殺技12種類（球・突進・空中の対空・急降下）に一方的に勝ち、球は消える");
 }
+
+// 21. ゲージガードの消費：始めに start、そのあと毎フレーム drain。ガード硬直の切れ目や着地では取り直さず、離して押し直すと取り直す
+{
+  const { start, drain } = BATTLE.gaugeGuard;
+  const BACK = B.RIGHT | B.DOWN;
+  const on = BACK | B.SPECIAL;
+  const make = (gauge = 20000) => {
+    const st = near(["soma", "soma"], 400);
+    st.fighters[1].gauge = gauge;
+    return [st, st.fighters[1]];
+  };
+  const spend = (inputs) => {
+    const [st, d] = make();
+    for (const i of inputs) G.step(st, [0, i]);
+    return 20000 - d.gauge;
+  };
+  // 押し続けて、始めの分を取った回数を数える
+  const starts = (st, d, inputs) => {
+    let n = 0;
+    for (const [p, q] of inputs) {
+      const g = d.gauge;
+      G.step(st, [p, q]);
+      if (g - d.gauge > drain) n += 1;
+    }
+    return n;
+  };
+  assert.strictEqual(spend([on]), start + drain, "始めの1フレーム");
+  assert.strictEqual(spend(Array(60).fill(on)), start + 60 * drain, "1秒押し続ける");
+  assert.strictEqual(spend([on, BACK, on, BACK, on]), 3 * (start + drain), "離して押し直すたびに始めの分");
+  assert.strictEqual(spend([BACK, BACK]), 0);
+  {
+    const [st, d] = make();
+    st.fighters[0].x = d.x - 60 * S;
+    const n = starts(st, d, Array.from({ length: 90 }, (_, i) => [i === 0 ? B.LIGHT : 0, on]));
+    assert.ok(st.fighters[0].x < d.x - 100 * S && n === 1, `ガード硬直の前後で始めの分を ${n}回`);
+  }
+  {
+    const [st, d] = make();
+    G.step(st, [0, B.JUMP]);
+    for (let i = 0; i < 20; i++) G.step(st, [0, 0]);
+    const n = starts(st, d, Array(60).fill([0, B.RIGHT | B.SPECIAL]));
+    assert.ok(d.onGround && n === 1, `空中から着地で始めの分を ${n}回`);
+  }
+  {
+    const [st, d] = make(300);
+    G.step(st, [0, on]);
+    assert.ok(d.gauge === 0 && !G.gaugeGuarding(d), "足りないのにゲージガードになった");
+  }
+  console.log(`OK ゲージガードの消費: 始めに ${start / 10000}本、そのあと1秒で約 ${((drain * 60) / 10000).toFixed(2)}本。硬直の切れ目・着地では取り直さず、押し直すと取り直す`);
+}

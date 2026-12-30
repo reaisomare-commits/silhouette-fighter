@@ -16,7 +16,7 @@ globalThis.SF.characters.BATTLE.trapMid = false; // 罠は ver 0.16.0 と同じ�
 // 確認版4の共通の変更も、このチェックでは ver 0.16.0 の数字に戻す（新しい動きは tools/tuning-check.js で確かめる）
 Object.assign(globalThis.SF.characters.BATTLE, { airDropInPlace: false, holdFollowUp: false });
 // ver 0.17.2 の調整（昇りJAのガード硬直・ゲージガード・対空無敵）も、ここでは前の動きに戻す（新しい動きは tools/tuning-check.js で確かめる）
-Object.assign(globalThis.SF.characters.BATTLE, { riseLightStun: 0, antiAirBeats: false, gaugeGuard: { drain: 42, push: 200, pushAdd: 40, air: false, share: 40, both: false, projectileStun: 0 } });
+Object.assign(globalThis.SF.characters.BATTLE, { riseLightStun: 0, antiAirBeats: false, gaugeGuard: { start: 0, drain: 42, push: 200, pushAdd: 40, air: false, share: 40, both: false, projectileStun: 0 } });
 globalThis.SF.characters.BATTLE.cancel.cost = 0.5;
 globalThis.SF.characters.BATTLE.kongo.reach = 30;
 globalThis.SF.characters.BATTLE.hyakki.every = 60;

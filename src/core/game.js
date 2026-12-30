@@ -123,6 +123,7 @@
       reuseCool: 0, // 空中の飛び道具（ソウマの空環気）を次に出せるまでのフレーム（技の reuse）
       juggle: 0, // カウンターで浮かされて、落ちるまでにあと何発当たるか
       glide: null, // 運ばれている・位置が入れ替わっている途中 { t, from, to }
+      guardPaid: false, // 今のゲージガードの、始めの分のゲージを払ったか
       holdAway: false, // このフレームで相手と反対を押しているか（空中のゲージガードの判定に使う）
       airSpecialBeaten: false, // 空中の必殺技の無敵が、相手の対空無敵の技に負けているか
       holdSpecial: false, // このフレームで必殺技ボタンを押しているか（ゲージガードの判定に使う）
@@ -1482,7 +1483,12 @@
     f.x += f.vx + f.pushVx + f.inertia;
     f.inertia = Math.trunc((f.inertia * 9) / 10);
     f.y += f.vy;
-    if (gaugeGuarding(f)) f.gauge = Math.max(0, f.gauge - BATTLE.gaugeGuard.drain);
+    // ゲージガード：始めに start、そのあとは毎フレーム drain 減る。硬直の切れ目や着地では「続き」とみなし、start を取り直さない
+    if (!f.holdSpecial || f.move || f.gauge <= 0 || (f.pose !== POSE.BLOCK && !f.holdBack && !f.holdAway)) f.guardPaid = false;
+    if (gaugeGuarding(f)) {
+      f.gauge = Math.max(0, f.gauge - BATTLE.gaugeGuard.drain - (f.guardPaid ? 0 : BATTLE.gaugeGuard.start));
+      f.guardPaid = true;
+    }
     // 押し返しは毎フレーム弱まる
     f.pushVx = Math.trunc((f.pushVx * 4) / 5);
 
