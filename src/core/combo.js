@@ -63,7 +63,7 @@
   // ---- 試合の状態のコピー（探す間に何十万回も使うので、必要な所だけ） ----
   function cloneFighter(f) {
     const c = { ...f };
-    for (const k of ["glide", "grab", "cancelling"]) if (f[k]) c[k] = { ...f[k] };
+    for (const k of ["glide", "grab", "cancelling", "hold"]) if (f[k]) c[k] = { ...f[k] };
     if (f.echo) c.echo = { ...f.echo, trail: f.echo.trail.map((t) => ({ ...t })), now: f.echo.now && { ...f.echo.now } };
     return c;
   }
