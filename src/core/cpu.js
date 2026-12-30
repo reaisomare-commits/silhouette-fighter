@@ -743,7 +743,8 @@
       }
       // 空中ガード（4ボタンのキャラ）：跳んでいる間に技を出していなければ、相手と反対を押して防ぐ
       if (!me.onGround && CHARACTERS[me.charId].buttons === 4 && !me.move && t.guard !== "grab" && (cpu.guardOk || cpu.seenOk)) {
-        return finish(cpu, me.x < opp.x ? BUTTON.LEFT : BUTTON.RIGHT);
+        const gg = cpu.gaugeGuard && SF.characters.BATTLE.gaugeGuard.air;
+        return finish(cpu, (me.x < opp.x ? BUTTON.LEFT : BUTTON.RIGHT) | (gg ? BUTTON.SPECIAL : 0), gg);
       }
       // 見えた飛び道具は、ときどき霞抜けですり抜ける
       if (t.kind === "p" && visible && cpu.seenOk && CHARACTERS[me.charId].buttons === 4 && cpu.dodgeKey !== t.key && isFree(me) && me.onGround && me.landingTimer === 0) {

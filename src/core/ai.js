@@ -44,7 +44,7 @@
   add("throwB", "後ろ投げ");
   add("super1", "1ゲージ技", { act: "super1" });
   add("super3", "3ゲージ技", { act: "super3" });
-  add("gaugeGuard", "ゲージガード（立ち）");
+  add("gaugeGuard", "ゲージガード（立ち・空中）");
   add("gaugeGuardLow", "ゲージガード（しゃがみ）");
   for (const d of ["", "f", "b", "u"]) add(`x${d}`, K.ACTS[`x${d}`].label, { act: `x${d}`, cancel: true });
   add("burst", "バースト");
@@ -205,6 +205,7 @@
       if (G.isFree(me) && me.landingTimer === 0 && (opp.pose === POSE.DOWN || (ai.touch && state.frame - ai.touch.frame >= SEE_MOVE && state.frame - ai.touch.frame <= 60))) for (const k in SET_KINDS) mask[A[`set_${k}`]] = 1;
     } else if (!me.onGround && G.isFree(me)) {
       on("guard");
+      if (canGuardGauge && SF.characters.BATTLE.gaugeGuard.air) on("gaugeGuard"); // 空中のゲージガード
       if (!me.airAttackUsed) on("nLight", "nMedium", "nHeavy");
       if (!me.airSpecialUsed) for (const a of ACTIONS) if (a.special) mask[A[a.id]] = 1;
     } else if (me.move && me.moveHit) {
