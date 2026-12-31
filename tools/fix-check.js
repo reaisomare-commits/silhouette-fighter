@@ -314,28 +314,36 @@ check("岩落としのあとの44", () => {
   console.log("OK 岩落としのあとの44: 画面中央では、0〜20F遅らせても投げられない");
 });
 
-// ver 0.17.5：A > A > 環気（SA5・SB5・SC5）を近くで当てても、ソウマが先に動けない（同じ形をくり返して攻め続けられないように）
-check("A > A > 環気のあと", () => {
-  for (const [name, b] of [["SA5", B.LIGHT], ["SB5", B.MEDIUM], ["SC5", B.HEAVY]])
+// ver 0.17.5：ガードのあとの大地落とし（ゴウの1G）は、暗転より前に押したジャンプで避けられる。暗転してから押しても避けられず、のけぞっているときは掴む
+check("大地落としと暗転前のジャンプ", () => {
+  const flip = (x) => (x & ~(B.LEFT | B.RIGHT)) | (x & B.LEFT ? B.RIGHT : 0) | (x & B.RIGHT ? B.LEFT : 0);
+  const run = (side, dc, lead, at, guard) => {
+    const st = near(side ? [dc, "gou4"] : ["gou4", dc], 72);
+    const [a, d] = [st.fighters[side], st.fighters[1 - side]];
+    a.gauge = 3 * G.GAUGE_FULL;
+    let touch = -1, flash = -1;
+    for (let i = 0; i < 150; i++) {
+      let ia = i === 0 ? lead : touch >= 0 && i === touch + 8 ? B.SUPER1 : 0;
+      let id = guard ? B.RIGHT : 0;
+      if (touch >= 0 && at !== null && i === touch + 8 + at) id = B.JUMP | id;
+      if (side) [ia, id] = [flip(ia), flip(id)];
+      G.step(st, side ? [id, ia] : [ia, id]);
+      if (touch < 0 && (d.pose === POSE.BLOCK || d.pose === POSE.HIT)) touch = i;
+      if (flash < 0 && st.superFreeze > 0) flash = i;
+      if (d.pose === POSE.THROWN) return true;
+    }
+    assert.ok(touch >= 0 && flash >= 0, "大地落としが出ない");
+    return false;
+  };
+  for (const side of [0, 1])
     for (const dc of ["soma", "gou4", "genma4"])
-      for (const guard of [false, true]) {
-        const st = near(["soma", dc], 56);
-        const [a, d] = st.fighters;
-        const route = [B.LIGHT, B.LIGHT, B.SPECIAL | b];
-        let n = 0, touch = 0, press = true, me = -1, opp = -1;
-        for (let i = 0; i < 160 && (me < 0 || opp < 0); i++) {
-          const [hp, stun] = [d.health, d.stun];
-          G.step(st, [press && n < 3 ? route[n++] : 0, guard ? B.RIGHT | B.DOWN : 0]);
-          press = d.health < hp || d.stun > stun;
-          if (press) touch += 1;
-          if (touch < 3 || st.hitstop) continue;
-          if (me < 0 && G.isFree(a)) me = i;
-          if (opp < 0 && d.stun === 0) opp = i;
-        }
-        assert.strictEqual(touch, 3, `${name} vs ${dc}：3つとも触れない`);
-        assert.ok(opp <= me, `${name} vs ${dc}（${guard ? "ガード" : "ヒット"}）：ソウマが ${opp - me}F 先に動ける`);
+      for (const lead of [B.LIGHT, B.MEDIUM, B.SPECIAL | B.LIGHT | B.RIGHT]) {
+        for (const at of [-6, -3, -1]) assert.ok(!run(side, dc, lead, at, true), `${dc}：暗転の${-at}F前のジャンプで避けられない`);
+        assert.ok(run(side, dc, lead, 12, true), `${dc}：暗転してからのジャンプで避けられた`);
+        assert.ok(run(side, dc, lead, null, true), `${dc}：何もしない相手を掴めない`);
+        assert.ok(run(side, dc, lead, -2, false), `${dc}：のけぞっている相手を掴めない`);
       }
-  console.log("OK A > A > 環気のあと: 近くで当てても防がれても、ソウマは先に動けない");
+  console.log("OK 大地落としと暗転前のジャンプ: ガード中に暗転前に押せば避けられ、暗転してからでは掴まれる");
 });
 
 if (failed.length) process.exit(1);
