@@ -25,7 +25,8 @@
   // 選ぶ欄を作る
   for (let i = 0; i < 2; i++) {
     for (const [id, c] of Object.entries(SF.characters.CHARACTERS)) els.chars[i].add(new Option(c.name, id));
-    SF.cpu.LEVELS.forEach((lv, n) => els.levels[i].add(new Option(lv.label, n)));
+    // 表で学ぶ前の学習AI（learn.js）は配布版では読み込まないので、そのときは選べない
+    SF.cpu.LEVELS.forEach((lv, n) => (!lv.learned || SF.learn) && els.levels[i].add(new Option(lv.label, n)));
     els.levels[i].value = "1";
   }
   els.chars[1].value = "rin";

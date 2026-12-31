@@ -22,6 +22,7 @@
     "airShotLight", "airShotMedium", "airShotHeavy", "airRushLight", "airRushMedium", "airRushHeavy", "airRiseLight", "airRiseMedium", "airRiseHeavy"]; // 4ボタンのキャラ
   const CYCLE = 75; // 1つの技を出してから次の技までのフレーム
   const NEAR = 120; // これより離れていたら歩いて近づく（ピクセル）
+  const THREAT_NEAR = 260; // 相手の飛び道具がこれより近ければガードする（ピクセル）
   const BURST_HIT = 30; // 1発受けるごとに、バーストを出すと決める確率（%）
   const BURST_DOWN = 50; // ダウンしたときに、バーストを出すと決める確率（%）
   const THROW_NEAR = 70; // 投げのときはここまで近づく
@@ -60,7 +61,14 @@
     const forward = me.facing === 1 ? BUTTON.RIGHT : BUTTON.LEFT;
     const mode = MODES[d.mode].id;
     // 相手が技を出している間（とガード中）だけ後ろを押す。押しっぱなしだと端まで下がってしまうため
-    const threatened = opp.move !== null || me.pose === SF.game.POSE.BLOCK;
+    // 相手の飛び道具・罠・門の球が近くにあるときと、分身・影が技を出している間もガードする
+    const near = (x) => Math.abs(x - me.x) / SF.constants.SCALE < THREAT_NEAR;
+    const threatened =
+      opp.move !== null ||
+      me.pose === SF.game.POSE.BLOCK ||
+      state.projectiles.some((p) => p.owner === 1 - index && !p.dead && near(p.x)) ||
+      !!(opp.clone && opp.clone.move) ||
+      !!(opp.echo && opp.echo.now && opp.echo.now.move);
 
     if (mode === "gaugeGuard") return threatened ? back | BUTTON.SPECIAL : 0;
     if (mode === "burst") return burstInput(d, state, me);
