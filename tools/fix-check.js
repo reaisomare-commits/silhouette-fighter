@@ -252,4 +252,34 @@ check("昇りJA・JC", () => {
   console.log(`OK 昇りJA・JC: 昇りで出したら、頂点を過ぎて当たってもガード硬直は ${cap}F まで（${n}通り）`);
 });
 
+// 通常技のガード硬直が解けたちょうどそのフレームに弾が当たっても、GGを押し続けていればGGになる
+check("硬直明けのGG", () => {
+  const cut = SF.characters.BATTLE.gaugeGuard.projectileStun;
+  let edge = 0;
+  for (const [name, normal] of [["B", B.MEDIUM], ["B2", B.DOWN | B.MEDIUM]]) for (const shot of [B.LIGHT, B.MEDIUM, B.HEAVY]) for (let g = 50; g <= 110; g += 5) {
+    const ballStun = (special) => {
+      const st = near(["soma", "soma"], g);
+      const [a, d] = st.fighters;
+      d.gauge = 3 * G.GAUGE_FULL;
+      let blocks = 0;
+      let fired = false;
+      for (let i = 0; i < 100; i++) {
+        const was = d.stun;
+        const press = blocks === 1 && !fired;
+        G.step(st, [i === 0 ? normal : press ? B.SPECIAL | shot : 0, B.RIGHT | B.DOWN | (blocks && special ? B.SPECIAL : 0)]);
+        if (press) fired = true;
+        if (d.pose === POSE.BLOCK && d.stun > was && ++blocks === 2) return { stun: d.stun, was };
+      }
+      return null;
+    };
+    const plain = ballStun(false);
+    const gg = ballStun(true);
+    if (!plain || !gg) continue;
+    if (plain.was === 1) edge += 1;
+    assert.strictEqual(gg.stun, plain.stun - cut, `${name} キャンセル弾（間合い ${g}px）でGGが外れた`);
+  }
+  assert.ok(edge > 0, "硬直が解けるちょうどのフレームに当たる場面がない");
+  console.log(`OK 硬直明けのGG: 硬直が解けたフレームに弾が当たってもGGになる（${edge}通り）`);
+});
+
 if (failed.length) process.exit(1);

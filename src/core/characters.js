@@ -686,9 +686,9 @@
     echo: { frames: 360, delay: 12, mixup: 16, damageRate: 50, hitstop: 6, lift: 40, gaugeRate: 50 },
     //   air＝空中でも、相手と反対＋必殺技で構えて防げる（防げる技はふつうの空中ガードと同じ）
     //   share＝離れる距離のうち守った側が下がる割合（%。ふつうのガードは40）。画面端などで下がれない分は、下がれる側が下がる（both）
-    //   projectileStun＝飛び道具をゲージガードしたときに短くなるガード硬直（F）。そのときは離れる距離はふつうのガードと同じ
+    //   projectileStun＝飛び道具をゲージガードしたときに短くなるガード硬直（F。ver 0.17.3 で 8 → 10）。そのときは離れる距離はふつうのガードと同じ
     //   start＝構え始めに1回だけ減る量（500＝0.05本）。必殺技ボタンか後ろを離すと、次はまた start から。drain＝そのあと1フレームに減る量
-    gaugeGuard: { start: 500, drain: 84, push: 200, pushAdd: 100, air: true, share: 50, both: true, projectileStun: 8 },
+    gaugeGuard: { start: 500, drain: 84, push: 200, pushAdd: 100, air: true, share: 50, both: true, projectileStun: 10 },
     bufferLimit: 20, // ダウン中の先行入力を覚えておくフレーム（ver 0.17.3）。これより前に押したボタンは、起き上がりで出ない。0 で前と同じ（ずっと覚える）
     riseLightStun: 5, // 昇りの空中弱（JA）を地上でガードしたときの硬直の上限（F）。次の空中攻撃の前に、対空の必殺技を出せる。0 で前と同じ
     riseHeavyStun: true, // ver 0.17.3：昇りで出した空中強（JC）にも riseLightStun の上限を使う。false で前と同じ

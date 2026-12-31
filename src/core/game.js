@@ -1198,7 +1198,9 @@
       f.stun -= 1;
       f.vx = 0;
       if (f.stun === 0) {
-        f.pose = f.crouching ? POSE.CROUCH : POSE.STAND;
+        // ガード硬直が解けたフレームも、後ろを押していれば構えを続ける（ちょうどここに次の攻撃が来ても、ゲージガードが外れないように）
+        if (f.pose === POSE.BLOCK && f.holdBack) f.pose = f.crouching ? POSE.GUARD_CROUCH : POSE.GUARD_STAND;
+        else f.pose = f.crouching ? POSE.CROUCH : POSE.STAND;
         f.dizzy = false;
       }
     } else if (f.onGround && f.buffer === "super" && f.move && f.move !== "super") {
