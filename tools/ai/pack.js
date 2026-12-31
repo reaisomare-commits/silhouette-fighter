@@ -7,13 +7,11 @@ require("./rollout.js");
 const AI = globalThis.SF.ai;
 const FILE = path.join(__dirname, "../../src/core/ai-data.js");
 const NOTE = "癖読みAIのモデル（tools/ai/pack.js が作る。手で直さない）。学習のしかたは tools/ai/train.py";
-writeCharData(FILE, NOTE, "aiData", "rate", JSON.parse(fs.readFileSync(path.join(__dirname, "habit-rate.json"), "utf8"))); // 癖の人がすることの割合（read-table.js）
-for (const arg of process.argv.slice(2)) {
-  const [char, file] = arg.split("=");
+// モデル.bin → { version, sizes, scale, data }
+function pack(file) {
   const buf = fs.readFileSync(file);
   const n = buf.readInt32LE(0);
   const sizes = Array.from({ length: n }, (_, i) => buf.readInt32LE(4 + i * 4));
-  if (sizes[0] !== AI.OBS + AI.HABITS || sizes[n - 1] !== AI.N) throw new Error(`癖読みAIのモデルではない（入力 ${sizes[0]}）`);
   let at = 4 + n * 4;
   const scale = [];
   const parts = [];
@@ -27,7 +25,23 @@ for (const arg of process.argv.slice(2)) {
       v.forEach((x, i) => out.writeInt8(Math.max(-127, Math.min(127, Math.round(x / s))), i));
       parts.push(out);
     }
-  const data = Buffer.concat(parts).toString("base64");
-  const size = writeCharData(FILE, NOTE, "aiData", char, { version: AI.VERSION, sizes, scale, data });
-  console.log(`${char}: 保存しました（全部で ${Math.round(size / 1024)}KB）`);
+  return { version: AI.VERSION, sizes, scale, data: Buffer.concat(parts).toString("base64") };
+}
+module.exports = { pack };
+
+if (require.main === module) {
+  // --out 別のファイル：ゲームのファイルは変えずに、候補として作る（gate.js で確かめてから入れ替える）
+  const args = process.argv.slice(2);
+  const o = args.indexOf("--out");
+  const file = o < 0 ? FILE : path.resolve(args.splice(o, 2)[1]);
+  const made = globalThis.SF.constants.VERSION;
+  writeCharData(file, NOTE, "aiData", "rate", JSON.parse(fs.readFileSync(path.join(__dirname, "habit-rate.json"), "utf8")), made); // 癖の人がすることの割合（read-table.js）
+  for (const arg of args) {
+    const [char, from] = arg.split("=");
+    const model = pack(from);
+    const { sizes } = model;
+    if (sizes[0] !== AI.OBS + AI.HABITS || sizes[sizes.length - 1] !== AI.N) throw new Error(`癖読みAIのモデルではない（入力 ${sizes[0]}）`);
+    const size = writeCharData(file, NOTE, "aiData", char, model, made);
+    console.log(`${char}: 保存しました（全部で ${Math.round(size / 1024)}KB）`);
+  }
 }

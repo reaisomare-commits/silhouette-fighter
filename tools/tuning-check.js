@@ -106,7 +106,6 @@ console.log("OK 起き上がり: 起き上がったフレームに無敵技が�
 {
   require("../src/core/combo.js");
   const K = SF.combo;
-  BATTLE.airGroundDown = 3;
   BATTLE.preJump = 0;
   const st = G.createGame(1, ["genma4", "genma4"], { intro: false, training: true });
   const [a, d] = st.fighters;
@@ -129,7 +128,6 @@ console.log("OK 起き上がり: 起き上がったフレームに無敵技が�
     if (d.combo > before) poses.push(`${grounded ? "地上" : "空中"}:${d.pose}`);
   }
   assert.deepStrictEqual(poses.slice(0, 2), ["地上:hit", "地上:launch"], `3発目でダウンしない（${poses.join(" ")}）`);
-  BATTLE.airGroundDown = 0;
   BATTLE.preJump = 3;
   console.log("OK 地上で空中攻撃3発: 飛び込み強 → 上りの空中弱 → 空中強 の3発目で浮いてダウンになる");
 }

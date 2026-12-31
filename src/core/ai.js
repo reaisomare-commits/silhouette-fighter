@@ -161,7 +161,7 @@
     writeFighter(out, BASE + SELF, seen, seenMove, opp.charId, dir);
     for (let i = 0; i < N; i++) out[BASE + SELF * 2 + i] = ai.mask[i];
     out[BASE + SELF * 2 + N + ai.last] = 1;
-    if (ai.obs.length > OBS) SF.habits.features(ai.watch, state, 1 - index, SF.aiData.rate[`${me.charId}:${opp.charId}`], out, OBS);
+    if (ai.obs.length > OBS) SF.habits.features(ai.watch, state, 1 - index, ai.rate[`${me.charId}:${opp.charId}`], out, OBS);
   }
   function observeTrue(state, index, out) {
     out.fill(0);
@@ -221,7 +221,7 @@
     }
     if (contact) {
       on("combo");
-      if (bars >= 0.5) on("comboGauge");
+      if (bars >= SF.characters.BATTLE.cancel.cost) on("comboGauge");
     }
     if ((me.move || me.pose === POSE.THROW || !me.onGround) && G.canCancel(me)) on("x", "xf", "xb", "xu");
     for (let i = 1; i < N; i++) if (mask[i]) return true;
@@ -269,8 +269,9 @@
   function modelOf(charId, style = "") {
     const key = style ? `${charId}_${style}` : charId;
     if (key in models) return models[key];
-    if (!SF.aiData[key]) return (models[key] = null);
-    const { sizes, scale, data } = SF.aiData[key];
+    return (models[key] = SF.aiData[key] ? unpack(SF.aiData[key]) : null);
+  }
+  function unpack({ sizes, scale, data }) {
     const raw = atob(data);
     const flat = new Float32Array(raw.length);
     let at = 0;
@@ -280,7 +281,7 @@
         for (let i = 0; i < n; i++, at++) flat[at] = ((raw.charCodeAt(at) << 24) >> 24) * scale[l * 2 + k];
       });
     }
-    return (models[key] = modelFrom(sizes, flat));
+    return modelFrom(sizes, flat);
   }
   // その組み合わせで、モデルを使って戦えるか
   const ready = (charId, oppId) => !!SF.aiData && !!SF.aiData[charId] && SF.aiData[charId].version === VERSION && OPPONENTS.includes(oppId);
@@ -290,6 +291,7 @@
   // opts.bias＝場面ごとに、どの動きをどれだけ選びやすくするか（癖のある人のまね。学習のときだけ使う）
   // opts.book＝相手の種類（habits.js の STYLES）の id を渡すと、専門のモデルか null を返す関数。渡すと、記録に合わせてモデルを切りかえる
   // opts.ban＝使わせない行動の id（技の価値を調べるとき。連続技とセットプレイも、その技を含むものは使わない）
+  // opts.rate＝割合の表（新旧のモデルを比べるとき、それぞれの表を使う）、opts.noRead＝癖を記録しない（癖読みがどれだけ役に立つかを調べるとき。tools/ai/gate.js）
   function createAi(model, seed = 1, opts = {}) {
     const cpu = SF.cpu.createCpu(2, seed); // 連続技とセットプレイの進み具合を入れておく入れ物
     cpu.play.ban = opts.ban && opts.ban.length ? new Set(opts.ban) : null;
@@ -297,6 +299,8 @@
       model,
       base: model,
       book: opts.book || null,
+      rate: opts.rate || (SF.aiData && SF.aiData.rate) || {}, // 癖の人がすることの割合（habits.js の guess）
+      noRead: !!opts.noRead,
       style: "", // 今、相手をどの種類と読んでいるか
       rng: SF.rng.createRng(seed ^ 0x2f6e2b1),
       cpu,
@@ -400,6 +404,7 @@
     const me = state.fighters[index];
     const opp = state.fighters[1 - index];
     if (ai.watch) SF.habits.watch(ai.watch, state, 1 - index);
+    if (ai.noRead) ai.watch.wait.length = 0; // 今の場面は見るが、したことは1つも記録に残さない
     if (ai.self) SF.habits.watch(ai.self, state, index);
     ai.history.push(snap(opp));
     if (ai.history.length > ai.seeMove + 1) ai.history.shift();
@@ -438,7 +443,7 @@
       if (fillMask(ai, state, index, contact && !p.route)) {
         if (ai.book) {
           // 相手の種類が読めたら、その種類に強いモデルに切りかえる
-          ai.style = SF.habits.styleOf(ai.watch.table, SF.aiData.rate[`${me.charId}:${opp.charId}`]);
+          ai.style = SF.habits.styleOf(ai.watch.table, ai.rate[`${me.charId}:${opp.charId}`]);
           ai.model = (ai.style && ai.book(ai.style)) || ai.base;
         }
         observe(ai, state, index, ai.obs);
@@ -470,8 +475,9 @@
     }
     if (contact) p.touchKey = `${ai.moveId}`;
     p.combo = opp.combo;
+    SF.cpuPlay.note(p, me, opp);
     return keys(ACTIONS[ai.action].id, ai.t++, ai.dir);
   }
 
-  SF.ai = { VERSION, ACTIONS, SET_KINDS, OPPONENTS, N, OBS, HABITS: SF.habits.SIZE, DEED_OF, TRUE, SEE, SEE_MOVE, HOLD, modelOf, ready, createAi, reset, input, modelFrom, forward, observeTrue };
+  SF.ai = { VERSION, ACTIONS, SET_KINDS, OPPONENTS, unpack, N, OBS, HABITS: SF.habits.SIZE, DEED_OF, TRUE, SEE, SEE_MOVE, HOLD, modelOf, ready, createAi, reset, input, modelFrom, forward, observeTrue };
 })(globalThis);

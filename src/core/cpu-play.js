@@ -26,7 +26,6 @@
     hard: { routes: { easy: 15, good: 85 }, gauge: 60, go: 85, setplay: 90, sharp: 90, slip: 4, shadow: 75 },
   };
 
-  const STARTER = { standLight: "light", crouchLight: "low", standMedium: "medium", crouchMedium: "lowMedium", standHeavy: "heavy", crouchHeavy: "sweep", feintHeavy: "overhead", airHeavy: "jumpin", riseLight: "antiAir", throw: "throw", grabLight: "grab", grabMedium: "grab", grabHeavy: "grab", stompHeavy: "stomp", trapLight: "trap", liftLight: "antiAir", liftMedium: "antiAir", liftHeavy: "antiAir" };
   // 自分の技が触れたあとの場面（setplay.js の ADVANTAGES）。[ガードされた, 当たった]
   const AFTER = { standLight: ["lightBlock", "lightHit"], crouchLight: ["lowBlock", "lowHit"], standMedium: ["mediumBlock", "mediumHit"], crouchMedium: ["mediumBlock", "mediumHit"], rushLight: ["stabBlock", "stabHit"], airHeavy: ["jumpBlock", null], standHeavy: [null, "heavyHit"], feintHeavy: [null, "overheadHit"], feintLight: [null, "lowKickHit"] };
   const AFTER_BY = {
@@ -62,8 +61,19 @@
       touchKey: "",
       combo: 0, // 前のフレームの、相手の連続ヒット数
       down: null, // 相手のダウン1回ごとの決めごと
+      oppAir: false, // 前のフレームで、相手が空中にいたか（当たったのが対空だったか）
+      grabMove: "throw", // 最後に掴んだ技
     };
   }
+  // 次のフレームで技が当たったときのために、当たる前の様子を覚えておく（毎フレーム呼ぶ）
+  function note(p, me, opp) {
+    p.oppAir = !opp.onGround;
+    if (me.grab) p.grabMove = me.grab.move;
+  }
+  // 3ゲージ技（影重ね・金剛・百鬼門）が付いているか、残りは何フレームか
+  const boostOf = (f) => (f.echo ? f.echo.timer : f.kongo > 0 ? f.kongo : f.gates ? f.gates.timer : 0);
+  // 専用のデータ（echo）があるのは影重ねと金剛だけ。百鬼門は門の場所が毎回違うので、ふだんのデータを使う
+  const hasBoost = (f) => !!f.echo || f.kongo > 0;
   const usable = (cpu, me, opp) => !cpu.learner && !!SF.comboData && !!SF.comboData[me.charId] && !!SF.setplayData && !!SF.setplayData[me.charId] && CHARACTERS[opp.charId].buttons === 4;
   const skillOf = (lv) => SKILL[lv.id] || SKILL.hard;
   const dirOf = (from, to) => (from.x < to.x ? B.RIGHT : B.LEFT);
@@ -86,7 +96,7 @@
     const near = (x) => x && dist <= x.reach + 3 && !(ban && x.steps.some(([, act]) => ban.has(act))); // 届く距離で当たったか
     const canSee = (x) => near(x) && (x.risk < 0 || x.steps[x.risk][0] + x.wait >= lv.see);
     const get = (n) => by[n] && ((canSee(by[n][kind]) ? by[n][kind] : canSee(by[n].easy) ? by[n].easy : null) || [by[n][kind], by[n].easy, by[n].good].find(near));
-    let r = me.echo && get("echo") ? get("echo") : get(use) || get(0);
+    let r = hasBoost(me) && get("echo") ? get("echo") : get(use) || get(0);
     // 少ないゲージで倒しきれるなら、そちらを使う
     if (r) for (let n = 0; n < use; n++) if (get(n) && get(n).damage >= opp.health) return get(n);
     if (!r && use === 0 && bars > 0 && chance(cpu, skill.gauge)) r = get(bars);
@@ -94,10 +104,11 @@
   }
   function startRoute(cpu, state, lv, me, opp, hit) {
     const p = cpu.play;
-    const move = me.move || "throw";
+    const move = me.move || p.grabMove;
     const counter = hit && move === "standHeavy" && state.hitstop > G.hitstopOf(me.charId, move, false);
-    const starter = counter ? "crumple" : STARTER[move];
-    if (!starter || (starter === "antiAir") !== (!opp.onGround && starter !== "throw")) return;
+    const found = K.starterFor(me.charId, move, p.oppAir);
+    const starter = counter && found === "heavy" ? "crumple" : found;
+    if (!starter) return;
     const skill = skillOf(lv);
     if (/^(light|low|medium|lowMedium)$/.test(starter) && !chance(cpu, skill.go)) return;
     const dist = Math.abs(me.x - opp.x) / S;
@@ -106,8 +117,8 @@
     // 最後までできるか。失敗するときは、途中のどこかで止まる
     const stop = chance(cpu, lv.combo) ? r.steps.length : SF.rng.nextInt(cpu.rng, r.steps.length);
     // カウンターのときは、止まる時間が長いぶん遅らせる
-    const late = hit ? Math.max(0, state.hitstop - G.hitstopOf(me.charId, move === "throw" ? "standLight" : move, false)) : 0;
-    p.route = { steps: r.steps.map(([t, act, hits]) => ({ t, act, hits })), risk: r.risk, wait: r.wait, land: r.land || 0, stop, from: state.frame, late: starter === "crumple" || move === "throw" || !BATTLE.hitstop4 ? 0 : Math.min(late, BATTLE.hitstop4.counter), shifted: false, memo: {}, i: 0 };
+    const late = hit ? Math.max(0, state.hitstop - G.hitstopOf(me.charId, me.move || "standLight", false)) : 0;
+    p.route = { steps: r.steps.map(([t, act, hits]) => ({ t, act, hits })), risk: r.risk, wait: r.wait, land: r.land || 0, stop, from: state.frame, late: starter === "crumple" || !me.move || !BATTLE.hitstop4 ? 0 : Math.min(late, BATTLE.hitstop4.counter), shifted: false, memo: {}, i: 0 };
     p.plan = null;
     cpu.queue = [];
     cpu.hold = 0;
@@ -146,7 +157,7 @@
         if (!chance(cpu, lv.commit)) return end();
       }
       if (known && opp.combo < s.hits) return end(); // 当たりそこなった
-      if (/^x/.test(s.act) && !G.hasBars(me, 0.5)) return end();
+      if (/^x/.test(s.act) && !G.hasBars(me, BATTLE.cancel.cost)) return end();
       if (s.act === "super1" && !G.hasBars(me, 1)) return end();
       if (s.act === "super3" && !G.hasBars(me, 3)) return end();
       r.i += 1;
@@ -177,14 +188,14 @@
     const skill = skillOf(lv);
     if (!p.down) p.down = { go: chance(cpu, skill.setplay), shadow: chance(cpu, skill.shadow), done: false };
     if (!p.down.go || p.down.done) return null;
-    if (p.down.shadow && !me.echo && G.hasBars(me, 3) && opp.downTimer > 30) {
+    if (p.down.shadow && !boostOf(me) && G.hasBars(me, 3) && opp.downTimer > 30) {
       p.down.shadow = false;
       return B.SUPER3;
     }
     const place = placeOf(me, opp);
     const all = SF.setplayData[me.charId];
     const bars = G.hasBars(me, 1) && chance(cpu, skill.gauge) ? 1 : 0;
-    const shadow = me.echo && me.echo.timer > opp.downTimer + 30 && all.echo[place];
+    const shadow = hasBoost(me) && boostOf(me) > opp.downTimer + 30 && all.echo[place];
     const by = shadow ? all.echo[place][0] : all.wake[place][bars];
     const dist = Math.abs(me.x - opp.x) / S;
     const { walkForward, walkBack } = CHARACTERS[me.charId];
@@ -220,8 +231,7 @@
     const m = G.moveData(opp);
     if (!m || m.recovery === null || !opp.onGround || opp.moveFrame < Math.max(lv.see, m.startup + m.active)) return 0;
     const left = m.startup - 1 + m.active + m.recovery - opp.moveFrame;
-    const dist = Math.abs(me.x - opp.x) / S;
-    return left >= 9 && dist < 110 ? B.MEDIUM : left >= 6 && dist < 88 ? B.LIGHT : 0;
+    return K.punishButton(me, opp, left);
   }
   function runPlan(cpu, state, lv, me, opp) {
     const p = cpu.play;
@@ -257,6 +267,11 @@
 
   // このフレームの入力を返す。使わないなら null（cpu.js のふだんの動きに任せる）
   function step(cpu, state, index, lv) {
+    const v = think(cpu, state, index, lv);
+    if (cpu.play) note(cpu.play, state.fighters[index], state.fighters[1 - index]);
+    return v;
+  }
+  function think(cpu, state, index, lv) {
     const me = state.fighters[index];
     const opp = state.fighters[1 - index];
     if (!usable(cpu, me, opp)) return null;
@@ -269,7 +284,7 @@
     if (contact || (began && !me.move && me.pose === POSE.THROW)) {
       p.touchKey = key;
       const hit = opp.pose !== POSE.BLOCK;
-      p.touch = { frame: state.frame, move: me.move || "throw", hit };
+      p.touch = { frame: state.frame, move: me.move || p.grabMove, hit };
       // 続きのあるセットプレイ（飛び込みから下段など）の途中なら、見ずに連続技へ切り替えるか、予定どおり続けるか
       const more = p.plan && p.plan.steps.some((s) => s.t >= p.plan.now);
       if (!p.route && (hit ? began : true) && (!more || chance(cpu, lv.commit))) startRoute(cpu, state, lv, me, opp, hit);
@@ -288,5 +303,5 @@
     return p.plan ? runPlan(cpu, state, lv, me, opp) : null;
   }
 
-  SF.cpuPlay = { SKILL, create, usable, kindOf, step };
+  SF.cpuPlay = { SKILL, create, note, usable, kindOf, step };
 })(globalThis);
