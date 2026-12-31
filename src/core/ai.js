@@ -21,7 +21,7 @@
   const S = C.SCALE;
 
   const VERSION = 2; // 見るもの・行動の並びを変えたら上げる（古いモデルは使えない）
-  const SEE = 10; // 相手の位置と姿勢が、何フレーム遅れて見えるか
+  const SEE = 15; // 相手の位置と姿勢・飛び道具・体力・ゲージが、何フレーム遅れて見えるか（ver 0.17.6 で 10 → 15。前は飛び道具・体力・ゲージは遅れなしだった）
   const SEE_MOVE = 15; // 相手の技の種類が、何フレームたつとわかるか
   const HOLD = 4; // 何フレームごとに考えるか
   // 掴まれたのを見てから投げ抜けしてよいか（ver 0.17.5 の暫定の直し：false）。
@@ -106,6 +106,18 @@
     out[at + 26] = g.moveHit ? 1 : 0;
   }
   const snap = (f) => ({ x: f.x / S, y: (C.GROUND_Y - f.y / S) / 150, vx: f.vx / S / 5, vy: f.vy / S / 10, pose: f.pose, onGround: f.onGround, stun: f.stun, down: f.downTimer, move: f.move, moveFrame: f.moveFrame, moveHit: f.moveHit, combo: f.combo });
+  // 相手側のものを、遅れて見せるために写しておく：相手の様子・体力・ゲージ・長く続く技の残り・飛び道具と罠・癖の場面
+  function look(ai, state, index) {
+    const opp = state.fighters[1 - index];
+    const v = snap(opp);
+    v.health = opp.health;
+    v.gauge = opp.gauge;
+    v.long = opp.echo ? opp.echo.timer / 360 : opp.kongo ? opp.kongo / 360 : opp.gates ? 1 : 0;
+    v.shots = [];
+    for (const p of state.projectiles) if (p.owner !== index) v.shots.push({ x: p.x, y: p.y, vx: p.vx || 0, trap: !!p.trap });
+    v.scene = ai.watch ? SF.habits.sceneOf(ai.watch, state, 1 - index) : -1;
+    return v;
+  }
 
   const BASE = 30; // 2人の様子のほかの数字
   const OBS = BASE + SELF * 2 + N * 2; // モデルに渡す数字の数（最後は、できる行動と、前に選んだ行動）
@@ -127,34 +139,39 @@
     out[2] = (C.STAGE_WIDTH - front) / 480;
     out[3] = (dir > 0 ? C.STAGE_WIDTH - seen.x : seen.x) / 480;
     out[4] = me.health / CHARACTERS[me.charId].health;
-    out[5] = opp.health / CHARACTERS[opp.charId].health;
+    out[5] = seen.health / CHARACTERS[opp.charId].health;
     out[6] = out[4] - out[5];
     out[7] = me.gauge / 30000;
-    out[8] = opp.gauge / 30000;
+    out[8] = seen.gauge / 30000;
     out[9] = me.gauge >= 5000 ? 1 : 0;
-    out[10] = opp.gauge >= 10000 ? 1 : 0;
-    out[11] = opp.gauge >= 20000 ? 1 : 0;
+    out[10] = seen.gauge >= 10000 ? 1 : 0;
+    out[11] = seen.gauge >= 20000 ? 1 : 0;
     out[12] = state.round.timer / 3600;
     out[13] = seen.combo / 10;
     out[14] = me.combo / 10;
     out[15] = me.echo ? me.echo.timer / 360 : me.kongo ? me.kongo / 360 : me.gates ? 1 : 0;
-    out[16] = opp.echo ? opp.echo.timer / 360 : opp.kongo ? opp.kongo / 360 : opp.gates ? 1 : 0;
-    // いちばん近い相手の飛び道具と、自分の飛び道具
+    out[16] = seen.long;
+    // いちばん近い相手の飛び道具（遅れて見える）と、自分の飛び道具
+    // 地面の罠（呪縛陣）は、相手のものは自分から、自分のものは相手から、どれだけ離れているか
     let near = null;
     let own = null;
-    for (const p of state.projectiles) {
+    for (const p of seen.shots) {
       if (p.trap) {
-        // 地面の罠（呪縛陣）：相手のものは自分から、自分のものは相手から、どれだけ離れているか
-        const at = p.owner === index ? 27 : 25;
-        out[at] = 1;
-        out[at + 1] = ((p.x / S - (p.owner === index ? seen.x : mx)) * dir) / 300;
-      } else if (p.owner === index) own = p;
-      else if (!near || Math.abs(p.x - me.x) < Math.abs(near.x - me.x)) near = p;
+        out[25] = 1;
+        out[26] = ((p.x / S - mx) * dir) / 300;
+      } else if (!near || Math.abs(p.x - me.x) < Math.abs(near.x - me.x)) near = p;
+    }
+    for (const p of state.projectiles) {
+      if (p.owner !== index) continue;
+      if (p.trap) {
+        out[27] = 1;
+        out[28] = ((p.x / S - seen.x) * dir) / 300;
+      } else own = p;
     }
     if (near) {
       out[17] = 1;
       out[18] = ((near.x / S - mx) * dir) / 300;
-      out[19] = ((near.vx || 0) / S) * dir / 8;
+      out[19] = (near.vx / S) * dir / 8;
       out[29] = (C.GROUND_Y - near.y / S) / 150;
     }
     if (own) out[20] = 0.5 + Math.abs(own.x / S - mx) / 600;
@@ -165,7 +182,7 @@
     writeFighter(out, BASE + SELF, seen, seenMove, opp.charId, dir);
     for (let i = 0; i < N; i++) out[BASE + SELF * 2 + i] = ai.mask[i];
     out[BASE + SELF * 2 + N + ai.last] = 1;
-    if (ai.obs.length > OBS) SF.habits.features(ai.watch, state, 1 - index, ai.rate[`${me.charId}:${opp.charId}`], out, OBS);
+    if (ai.obs.length > OBS) SF.habits.features(ai.watch, state, 1 - index, ai.rate[`${me.charId}:${opp.charId}`], out, OBS, seen.scene);
   }
   function observeTrue(state, index, out) {
     out.fill(0);
@@ -220,7 +237,7 @@
         on("nLight", "nMedium", "nHeavy", "jumpF");
         if (!me.airSpecialUsed) for (const a of ACTIONS) if (a.special) mask[A[a.id]] = 1;
       }
-      if (me.moveLanded) on("jumpF");
+      on("jumpF"); // 当たったかガードされたかは、まだ見えない（ガードされていたら、押しても跳ばない）
       if (bars >= 1) on("super1");
       if (bars >= 3) on("super3");
     }
@@ -411,7 +428,7 @@
     if (ai.watch) SF.habits.watch(ai.watch, state, 1 - index);
     if (ai.noRead) ai.watch.wait.length = 0; // 今の場面は見るが、したことは1つも記録に残さない
     if (ai.self) SF.habits.watch(ai.self, state, index);
-    ai.history.push(snap(opp));
+    ai.history.push(look(ai, state, index));
     if (ai.history.length > ai.seeMove + 1) ai.history.shift();
     if (me.move && (me.move !== ai.lastMove || me.moveFrame < ai.lastFrame)) ai.moveId += 1;
     ai.lastMove = me.move;

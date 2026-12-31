@@ -25,13 +25,14 @@
   const LEVELS = [
     { id: "easy", label: "よわい", reaction: 30, see: 30, guard: 30, antiAir: 20, combo: 30, commit: 20, tech: 0, superUse: 20 },
     { id: "normal", label: "ふつう", reaction: 18, see: 20, guard: 60, antiAir: 50, combo: 70, commit: 35, tech: 25, superUse: 50 },
-    { id: "hard", label: "つよい", reaction: 10, see: 15, guard: 85, antiAir: 80, combo: 95, commit: 50, tech: 40, superUse: 80 },
-    // 学習AI：反射神経（反応・ガード・対空・連続技・投げ抜け）は「つよい」と同じで、
+    { id: "hard", label: "つよい", reaction: 15, see: 15, guard: 85, antiAir: 80, combo: 95, commit: 50, tech: 40, superUse: 80 },
+    // （つよい・癖読みの reaction は ver 0.17.6 で 10 → 15）
+    // 学習AI（今のゲームでは読み込まない）：反射神経は ver 0.17.5 までの「つよい」と同じで、
     // 様子見で何をするかだけを機械学習（src/core/learn.js）の表で決める
     { id: "learn", label: "学習AI", reaction: 10, see: 15, guard: 85, antiAir: 80, combo: 95, commit: 50, tech: 40, superUse: 80, learned: true },
     // 癖読み：AIモデル（src/core/ai.js・ai-data.js）が戦う。相手の癖（habits.js）を覚えて、戦い方を変える。
     // モデルのないキャラと、4ボタンでない相手には「つよい」と同じ動きをする
-    { id: "read", label: "癖読み", reaction: 10, see: 15, guard: 85, antiAir: 80, combo: 95, commit: 50, tech: 40, superUse: 80, model: true },
+    { id: "read", label: "癖読み", reaction: 15, see: 15, guard: 85, antiAir: 80, combo: 95, commit: 50, tech: 40, superUse: 80, model: true },
   ];
   const LEARN_LEVEL = LEVELS.findIndex((lv) => lv.learned);
 

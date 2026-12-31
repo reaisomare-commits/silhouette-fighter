@@ -134,9 +134,9 @@
     return p.map((v) => v / sum);
   }
 
+  // scene＝見えている場面（ai.js が遅らせて渡す）。
   // AIに見せる数字：今の場面と、跳びこんだときに、相手がどの癖の人らしいか。どこでも同じことをする人か。それと、今がどの場面か
-  function features(w, state, index, rate, out, at) {
-    const scene = sceneOf(w, state, index);
+  function features(w, state, index, rate, out, at, scene = sceneOf(w, state, index)) {
     for (const s of [scene, AIR, -1]) {
       const p = guess(w.table, rate, s);
       for (let h = 1; h < KINDS; h++) out[at++] = p[h];

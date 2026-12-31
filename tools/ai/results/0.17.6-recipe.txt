@@ -1,0 +1,8 @@
+ver 0.17.6 種 2 league 45分 base 30分 専門 0分 前のモデル /mnt/attach/project-files/ai-0.17.4 足した相手 なし
+11272f93a605659b36d7c254ff5d84a60d5bcb5b406d127be0712174016f3f87  src/core/characters.js
+b906fdb7a7c656e057ce619a7c0ac994b1cef4d05f09159a13df89b9d63bb514  src/core/game.js
+ebfcfae5fa8112c381bf19905a4cc4da6a01c799d2467aef43b6e3baff339b06  src/core/cpu-play.js
+9ef017947c690115752aca62563cb302af68a2d07ede8f916f45406638f76a0d  src/core/combo-data.js
+27c17db965c13a25b4259520128d672443877143a053b5a3d620832c6421f5ef  src/core/setplay-data.js
+94164c44eade0330f30eb2636d5c3983521e17924314faefb6a73711146af5c9  src/core/ai.js
+全体の学習は、21分のところで作業環境が再起動したので、そのモデルから30分続けた（--merge 21分のもの,前のモデル --seed 3）
