@@ -480,9 +480,9 @@
         airHeavy: { name: "ボディプレス", startup: 10, active: 8, recovery: null, hitAdv: 10, blockAdv: 4, damage: 105, guard: "air", hitbox: { x1: -20, x2: 76, y1: 4, y2: 52 }, push: 14, airHit: "down", counter: { adv: 8 } },
         // ---- 必殺技 ----
         // 方向なし：岩落とし（コマンド投げ）。強いボタンほど遠くまで掴むが遅く、空振りの隙が大きい
-        grabLight: { name: "岩落とし・小", kind: "throw", noTech: true, startup: 5, active: 2, recovery: 34, damage: 210, hitbox: { x1: 0, x2: 70, y1: 0, y2: 175 }, hurtExtend: { x1: 0, x2: 45, y1: 70, y2: 150 }, hold: 22, finish: 26, fall: "slow", toss: { up: 4, forward: 1 } },
-        grabMedium: { name: "岩落とし", kind: "throw", noTech: true, startup: 8, active: 2, recovery: 40, damage: 240, hitbox: { x1: 0, x2: 85, y1: 0, y2: 175 }, hurtExtend: { x1: 0, x2: 50, y1: 70, y2: 150 }, hold: 24, finish: 28, fall: "slow", toss: { up: 4, forward: 1 } },
-        grabHeavy: { name: "岩落とし・大", kind: "throw", noTech: true, startup: 12, active: 3, recovery: 48, damage: 270, hitbox: { x1: 0, x2: 80, y1: 0, y2: 175 }, hurtExtend: { x1: 0, x2: 55, y1: 70, y2: 150 }, lunge: { from: 4, to: 12, speed: 4 }, hold: 26, finish: 30, fall: "slow", toss: { up: 4, forward: 1 } },
+        grabLight: { name: "岩落とし・小", kind: "throw", noTech: true, startup: 5, active: 2, recovery: 34, damage: 210, hitbox: { x1: 0, x2: 70, y1: 0, y2: 175 }, hurtExtend: { x1: 0, x2: 45, y1: 70, y2: 150 }, hold: 22, finish: 22, fall: "slow", toss: { up: 4, forward: 1 } },
+        grabMedium: { name: "岩落とし", kind: "throw", noTech: true, startup: 8, active: 2, recovery: 40, damage: 240, hitbox: { x1: 0, x2: 85, y1: 0, y2: 175 }, hurtExtend: { x1: 0, x2: 50, y1: 70, y2: 150 }, hold: 24, finish: 24, fall: "slow", toss: { up: 4, forward: 1 } },
+        grabHeavy: { name: "岩落とし・大", kind: "throw", noTech: true, startup: 12, active: 3, recovery: 48, damage: 270, hitbox: { x1: 0, x2: 80, y1: 0, y2: 175 }, hurtExtend: { x1: 0, x2: 55, y1: 70, y2: 150 }, lunge: { from: 4, to: 12, speed: 4 }, hold: 26, finish: 26, fall: "slow", toss: { up: 4, forward: 1 } },
         // 前：ぶちかまし。弱＝飛び道具をすり抜ける、中＝運ぶ、強＝1発だけ受け止めて、当たると大きくよろけさせる
         rushLight: { name: "ぶちかまし・弾", kind: "special", startup: 16, active: 4, recovery: 18, hitAdv: 2, blockAdv: -6, damage: 80, guard: "mid", hitbox: { x1: 10, x2: 80, y1: 60, y2: 150 }, push: 22, lunge: { from: 6, to: 18, speed: 7 }, projectileInvincible: 19, airHit: "stand", counter: { adv: 8 } },
         rushMedium: { name: "ぶちかまし・運", kind: "special", startup: 18, active: 4, recovery: 26, hitAdv: "down", blockAdv: -10, damage: 100, guard: "mid", hitbox: { x1: 10, x2: 80, y1: 60, y2: 150 }, push: 16, lunge: { from: 6, to: 21, speed: 10 }, carry: { push: 190 }, fall: "slow", airHit: "down", kongoArmor: true, counter: { down: 15 } },
@@ -637,8 +637,10 @@
     holdFollowUp: true, // 闇柱・極（ゲンマ）で縛っている間も攻撃が当たる（当たると縛りが解けて落ちる）
     holdOnce: true, // 縛られている相手に闇柱・極が当たっても縛り直さない（SC2 > SC2 > … で浮かせ続けないように）。縛っている間にRCを使えば縛り直せる。false で前と同じ
     preJumpDodge: true, // 投げ抜けできない投げ（岩落とし・金剛中の投げなど）は、踏み切り中の相手を掴めない。false で踏み切り中も掴む
+    preJumpThrowDodge: true, // ver 0.17.5：ふつうの投げ（T・T4）も、踏み切り中の相手を掴めない。false で前と同じ（踏み切り中も掴む）
+    preFreezeJumpDodge: true, // ver 0.17.5：大地落とし（ゴウの1G）の暗転より前に押したジャンプは、ガード硬直中の先行入力でも避けられる。false で前と同じ
     trapMid: true, // 罠（呪縛陣）を、しゃがみガードだけでなく立ちガードでも防げるようにする。false で前と同じ下段
-    preJump: 3, // ジャンプの踏み切り（F）。この間は地上の立ち状態（投げは投げ抜けできる）で、そのあと空中へ。0 で前と同じ（押したフレームに跳ぶ）
+    preJump: 3, // ジャンプの踏み切り（F）。この間は地上の立ち状態（投げは掴めない）で、そのあと空中へ。0 で前と同じ（押したフレームに跳ぶ）
     downFrames: 50, // ダウンしてから起き上がるまで（F、この間は攻撃が当たらない）
     introFrames: 100, // ラウンド開始の表示の時間（F）
     roundEndFrames: 150, // KO・時間切れの表示の時間（F）

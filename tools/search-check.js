@@ -118,6 +118,9 @@ check("セットプレイの得点", () => {
   assert.strictEqual(K.punishButton(me("soma", 0), me("soma", 80), 9), B.MEDIUM);
   assert.strictEqual(K.punishButton(me("gou4", 0), me("soma", 80), 9), B.LIGHT);
   assert.strictEqual(K.punishButton(me("gou4", 0), me("soma", 80), 6), 0);
+  // ゴウのB（頭突き）はしゃがんだ相手の上を通るので、しゃがんだ相手への反撃には使わない（ver 0.17.5）
+  assert.strictEqual(K.punishButton(me("gou4", 0), me("gou4", 80), 13), B.MEDIUM);
+  assert.strictEqual(K.punishButton(me("gou4", 0), { ...me("gou4", 80), crouching: true }, 13), B.LIGHT);
   const sit = P.wakeup({ chars: ["soma", "soma"], where: "mid", gap: 72 });
   const r = P.duel(sit, { steps: [{ at: -7, act: "nMedium" }] }, P.DEFENCES.gaugeGuard, false, 0);
   assert.ok(r.by !== 0 && r.spent > 0, `ゲージガードがゲージを使っていない ${JSON.stringify(r)}`);

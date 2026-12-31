@@ -32,7 +32,7 @@ for (const id of ["soma", "gou4", "genma4"]) {
 }
 console.log("OK 踏み切り: ソウマ・ゴウ・ゲンマとも、押してから3Fは地上で立ち、4F目に跳ぶ（方向も残る）");
 
-// 2. 踏み切りの間は投げられる。投げ抜けもできる
+// 2. preJumpThrowDodge を切ると、前と同じく踏み切りの間も投げられ、投げ抜けもできる（今の設定は 7-2 で確かめる）
 function throwDuringPreJump(tech) {
   for (let t = 0; t < 12; t++) {
     const st = near(["soma", "soma"], 50);
@@ -54,12 +54,14 @@ function throwDuringPreJump(tech) {
   return null;
 }
 {
+  BATTLE.preJumpThrowDodge = false;
   const r = throwDuringPreJump(false);
   assert.ok(r, "踏み切りの間に投げが決まらない");
   assert.ok(r.d.health < SF.characters.CHARACTERS.soma.health, "投げのダメージが入らない");
   const t = throwDuringPreJump(true);
   assert.ok(t, "踏み切りの間に投げが決まらない（投げ抜け）");
   assert.strictEqual(t.d.health, SF.characters.CHARACTERS.soma.health, "踏み切りの間の投げを投げ抜けできない");
+  BATTLE.preJumpThrowDodge = true;
 }
 console.log("OK 踏み切り中の投げ: 踏み切りの間は投げが決まり、投げ抜けもできる");
 
@@ -169,6 +171,30 @@ for (const dodge of [true, false]) {
 }
 BATTLE.preJumpDodge = true;
 console.log("OK 投げ抜けできない投げと踏み切り: 踏み切り中は岩落としで掴めない（切ると掴める）");
+// 7-2. ふつうの投げ（T）も、踏み切り中の相手を掴めない（preJumpThrowDodge、ver 0.17.5）。踏み切っていない相手は掴める
+for (const dodge of [true, false]) {
+  BATTLE.preJumpThrowDodge = dodge;
+  for (const char of ["soma", "gou4", "genma4"]) {
+    let caughtPre = false;
+    let caught = false;
+    for (let t = 0; t < 12; t++) {
+      const st = near([char, "soma"], 60);
+      const d = st.fighters[1];
+      for (let i = 0; i < 40; i++) {
+        const wasPre = d.preJump > 0;
+        G.step(st, [i === t ? B.THROW : 0, i === 8 ? B.JUMP : 0]);
+        if (d.pose !== POSE.THROWN) continue;
+        caught = true;
+        caughtPre ||= wasPre;
+        break;
+      }
+    }
+    assert.ok(caught, `${char} のTで掴めない`);
+    assert.strictEqual(caughtPre, !dodge, `${char} のTと踏み切り（preJumpThrowDodge=${dodge}）`);
+  }
+}
+BATTLE.preJumpThrowDodge = true;
+console.log("OK ふつうの投げと踏み切り: 踏み切り中はTで掴めない（切ると掴める）");
 
 // ---- 確認版4（ゴウ・ゲンマ・共通） ----
 const CH = SF.characters.CHARACTERS;

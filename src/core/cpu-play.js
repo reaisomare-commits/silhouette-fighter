@@ -36,7 +36,7 @@
   function kindOf(plan) {
     const id = plan.id;
     if (plan.bait) return "bait";
-    if (/throw$|(^|:)(sLight|sMedium)$/.test(id)) return "throw"; // ゴウの岩落とし（コマンド投げ）もここ
+    if (/throw$|(^|:)(sLight|sMedium|sHeavy)$/.test(id)) return "throw"; // ゴウの岩落とし（コマンド投げ）もここ
     if (/^(jump|cross)/.test(id)) return "jump";
     if (/c(Light|Heavy)$|sbLight$/.test(id)) return "low";
     if (/sbHeavy$/.test(id)) return "over";

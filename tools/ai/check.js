@@ -70,3 +70,27 @@ console.log(`OK: 学習AI（見るもの ${AI.OBS}個・行動 ${AI.N}種類。�
   assert.ok(!judge({ a: row(0.2), b: row(-0.05) }).ok, "弱くなった相手がいるのに合格した");
   console.log("OK: 合格判定（同じ・一部で弱くなった は不合格、強くなったら合格）");
 }
+
+// 5. 投げ抜け（ver 0.17.5）：掴まれたのを見てからは投げ抜けしない（抜けられるのは、掴まれる前にTを押していたときだけ）
+{
+  let grabs = 0, techs = 0;
+  for (let s = 1; s <= 30; s++) {
+    const st = SF.game.createGame(s, ["soma", "soma"], { intro: false });
+    const ai = AI.createAi(model, s);
+    let was = false;
+    for (let i = 0; i < 400; i++) {
+      const [a, d] = st.fighters;
+      d.x = a.x + 70 * SF.constants.SCALE;
+      // AIのTは掴まれている間だけ通す（掴まれる前に押したTで抜けたのでは、確かめたいことにならない）
+      const mine = AI.input(ai, st, 1);
+      SF.game.step(st, [i % 40 === 10 ? B.THROW : 0, d.pose === SF.game.POSE.THROWN ? mine : mine & ~B.THROW]);
+      const now = d.pose === SF.game.POSE.THROWN;
+      if (now && !was) grabs++;
+      if (was && d.pose === SF.game.POSE.TECH) techs++;
+      was = now;
+    }
+  }
+  assert.ok(grabs > 0, "掴めていない");
+  assert.strictEqual(techs, 0, `掴まれてから投げ抜けした（${grabs}回中${techs}回）`);
+  console.log(`OK: 投げ抜け（掴まれてから押しても抜けない：${grabs}回中0回）`);
+}

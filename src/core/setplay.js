@@ -114,7 +114,7 @@
   };
   const HITS = ["nLight", "nMedium", "nHeavy", "cLight", "cMedium", "cHeavy", "throw", "sbHeavy", "sbLight", "sfLight", "sLight", "super1"];
   // キャラごとに足すもの：ゴウは岩落とし（コマンド投げ）を重ねる・歩いて／ステップして出す
-  const EXTRA = { gou4: { hits: ["sMedium"], walk: ["sLight", "sMedium"] } };
+  const EXTRA = { gou4: { hits: ["sMedium", "sHeavy"], walk: ["sLight", "sMedium"] } };
   function attacks(ch, oki, echo, charId) {
     const out = [];
     const add = (group, steps, extra = {}) => out.push({ group, steps, ...extra });
@@ -122,7 +122,9 @@
     const extra = EXTRA[charId] || {};
     for (const act of [...HITS, ...(extra.hits || [])]) {
       const base = oki ? 1 - startupOf(ch, act) : 0;
-      for (const k of oki ? [1, 5, 9, 14] : [0, 3, 6, 10, 14]) add(k > (oki ? 1 : 0) ? `late:${act}` : act, [{ at: base + k, act }]);
+      // 投げ抜けできない投げは、起き上がって BATTLE.untechableThrowGuard F のあいだ掴めない。掴める最速の前後（2・3）も試す（ver 0.17.5）
+      const grab = charId === "gou4" && /^s(Light|Medium|Heavy)$/.test(act);
+      for (const k of oki ? (grab ? [1, 2, 3, 5, 9, 14] : [1, 5, 9, 14]) : [0, 3, 6, 10, 14]) add(k > (oki ? 1 : 0) ? `late:${act}` : act, [{ at: base + k, act }]);
     }
     // 歩いて・ステップして投げる／下段
     for (const act of ["throw", "cLight", "nMedium", ...(extra.walk || [])]) {
@@ -263,6 +265,8 @@
         }
         di = !d.onGround ? (d.x < a.x ? B.LEFT : B.RIGHT) : dBack | (stand ? 0 : B.DOWN);
         if (def.gg) di |= B.GAUGE_GUARD;
+        // 跳んで投げの空振りをよけたら、落ちぎわに空中強で反撃する（ver 0.17.5）
+        if (!d.onGround && /^jump/.test(def.act || "") && am && am.kind === "throw" && !a.moveHit && a.moveFrame >= am.startup + am.active && G.isFree(d) && !d.airAttackUsed && d.vy > 0 && a.y - d.y < 130 * S && Math.abs(a.x - d.x) < 95 * S) di |= B.HEAVY;
         // 落ちてきて、もうすぐ届く高さと距離なら対空（見てからなので、react のとき＝半分の確率でだけ間に合う）
         if (def.antiAir && react && !frozen && airFor >= SEE_JUMP && a.vy > 0 && G.isFree(d) && d.onGround && d.y - a.y < 130 * S && Math.abs(a.x - d.x) < 95 * S) di = ANTI_AIR[d.charId] || B.SPECIAL | B.DOWN | B.LIGHT;
         if (t % 2) {

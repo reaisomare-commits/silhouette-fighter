@@ -170,6 +170,7 @@
       lastX: null, // 前のフレームの位置（自分から動いた距離を数えるため）
       lastToward: 0, // 前のフレームで相手がどちら側にいたか（1＝右、-1＝左）
       superGuardable: true, // 今出しているゲージ技を、相手がガードできるか（暗転する前からガードを押していたか）
+      superJumped: false, // 今出している大地落としの暗転より前に、相手がジャンプを押していたか（ガード硬直中の先行入力も含む）
       superCatch: false, // 今出しているゲージ技（ゴウの大地落とし）が、暗転のあとで跳んだりよけたりした相手も掴むか（暗転したとき地上にいたか）
       armorUsed: false, // 今の技の踏ん張り（ゴウの大張り手）で、もう攻撃を受け止めたか（1回の技で1発だけ）
       head: null, // 外れている頭（ムクロ）。付いているときは null。{ state, x, y, vx, vy, timer, travel, dir, hit, stopX, queued }
@@ -365,6 +366,10 @@
     else if (m.kongo) startKongo(state, f, name);
     else if (m.gates) startGates(state, f, name);
     else startMove(state, f, name, chain);
+    // 大地落とし（ゴウの1G）：暗転より前に押したジャンプ（ガード硬直中の先行入力）は、硬直が解けたあとの踏み切りも掴めない。
+    // 同じフレームに押したものは数えない（2Pが出したときは、1Pのこのフレームの入力がもう入っている）
+    const opp = state.fighters[1 - state.fighters.indexOf(f)];
+    f.superJumped = BATTLE.preFreezeJumpDodge && !!m.hitstunGrab && opp.buffer === "jump" && (f === state.fighters[0] || opp.bufferAge > 0);
     state.superFreeze = m.freeze;
     state.superOwner = state.fighters.indexOf(f);
     state.effects.push({ kind: "superName", owner: state.superOwner, text: m.name, life: m.freeze + 30 });
@@ -1559,7 +1564,7 @@
 
   // ステップ・ダッシュ・バックステップを始める
   // ジャンプを始める。BATTLE.preJump（ver 0.17.0 の調整）が1以上なら、まずそのフレーム数だけ地上で立ったまま踏み切る（踏み切り）。
-  // 踏み切りの間は地上の立ち状態なので、地上の攻撃・罠・投げが当たる（ふつうの投げは投げ抜けできる）。ガードや別の行動はできない
+  // 踏み切りの間は地上の立ち状態なので、地上の攻撃・罠が当たる（投げは掴まれない。BATTLE.preJumpDodge・preJumpThrowDodge）。ガードや別の行動はできない
   function startJump(f, st, vx) {
     if (BATTLE.preJump > 0) {
       f.preJump = BATTLE.preJump;
@@ -3158,7 +3163,11 @@
       const noTech = m && (m.noTech || (att.kongo > 0 && BATTLE.kongo.reach > 0));
       // ver 0.17.0 の調整（BATTLE.preJumpDodge）：投げ抜けできない投げは、ジャンプの踏み切り中の相手を掴めない（跳べば避けられる）
       const untechable = noTech && (def.freeFor < BATTLE.untechableThrowGuard || (BATTLE.preJumpDodge && def.preJump > 0));
-      const can = antiAir ? airGrabbable(def) : lock ? lockGrabbable(def) : m && m.hitstunGrab ? hitstunGrabbable(def) : throwable(def) && !untechable;
+      // ふつうの投げ（T・T4）も、踏み切り中は掴めない（BATTLE.preJumpThrowDodge）
+      const hopping = !noTech && BATTLE.preJumpThrowDodge && def.preJump > 0;
+      // 大地落としの暗転より前にジャンプを押していた相手は、踏み切り終わるまで掴めない（のけぞっているときは掴む）
+      const jumped = m && m.hitstunGrab && att.superJumped && def.pose !== POSE.HIT && (def.preJump > 0 || def.buffer === "jump");
+      const can = antiAir ? airGrabbable(def) : lock ? lockGrabbable(def) : m && m.hitstunGrab ? hitstunGrabbable(def) && !jumped : throwable(def) && !untechable && !hopping;
       if (box && body && can && overlap(box, body)) grabs.push([att, def]);
     }
     if (grabs.length === 2) {

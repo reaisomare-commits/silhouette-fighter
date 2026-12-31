@@ -282,4 +282,68 @@ check("硬直明けのGG", () => {
   console.log(`OK 硬直明けのGG: 硬直が解けたフレームに弾が当たってもGGになる（${edge}通り）`);
 });
 
+// ver 0.17.5：画面中央で岩落とし（ゴウのS5系）を決めたあと、44をどのタイミング（0〜20F遅らせ）で出しても、
+// 起き上がった相手に、44を見てからの 66 > T や起き上がりのTで投げられない
+check("岩落としのあとの44", () => {
+  const caught = [];
+  for (const [k, b] of [["SA5", B.LIGHT], ["SB5", B.MEDIUM], ["SC5", B.HEAVY]])
+    for (const dc of ["soma", "gou4", "genma4"])
+      for (let delay = 0; delay <= 20; delay++)
+        for (const dash of [false, true])
+          for (let w = 0; w <= 12; w++) {
+            const st = near(["gou4", dc], 70);
+            const [a, d] = st.fighters;
+            let grabbed = false, free = -1, wake = -1, step = -1;
+            for (let i = 0; i < 200; i++) {
+              let ia = i === 0 ? B.SPECIAL | b : 0, id = 0;
+              if (free >= 0 && (i - free - delay === 0 || i - free - delay === 2)) ia = B.LEFT;
+              const u = wake >= 0 ? i - wake - w : -1;
+              if (u >= 0) id = dash ? (u === 0 || u === 2 ? B.LEFT : u > 2 && u % 2 ? B.THROW : 0) : u % 2 ? 0 : B.THROW;
+              G.step(st, [ia, id]);
+              if (a.grab) grabbed = true;
+              if (grabbed && free < 0 && !a.grab && G.isFree(a)) free = i;
+              if (step < 0 && a.action === POSE.BACKSTEP) step = i;
+              if (free >= 0 && wake < 0 && d.onGround && d.pose === POSE.STAND) wake = i;
+              if (step >= 0 && a.pose === POSE.THROWN) {
+                if (i - step <= CH.gou4.backDash.frames + CH.gou4.backDash.recovery + 1) caught.push(`${k} vs ${dc} 遅らせ${delay}F ${dash ? "66 > T" : "T"}`);
+                break;
+              }
+            }
+          }
+  assert.strictEqual(caught.length, 0, `44が投げられた：${caught.slice(0, 3).join("、")}`);
+  console.log("OK 岩落としのあとの44: 画面中央では、0〜20F遅らせても投げられない");
+});
+
+// ver 0.17.5：ガードのあとの大地落とし（ゴウの1G）は、暗転より前に押したジャンプで避けられる。暗転してから押しても避けられず、のけぞっているときは掴む
+check("大地落としと暗転前のジャンプ", () => {
+  const flip = (x) => (x & ~(B.LEFT | B.RIGHT)) | (x & B.LEFT ? B.RIGHT : 0) | (x & B.RIGHT ? B.LEFT : 0);
+  const run = (side, dc, lead, at, guard) => {
+    const st = near(side ? [dc, "gou4"] : ["gou4", dc], 72);
+    const [a, d] = [st.fighters[side], st.fighters[1 - side]];
+    a.gauge = 3 * G.GAUGE_FULL;
+    let touch = -1, flash = -1;
+    for (let i = 0; i < 150; i++) {
+      let ia = i === 0 ? lead : touch >= 0 && i === touch + 8 ? B.SUPER1 : 0;
+      let id = guard ? B.RIGHT : 0;
+      if (touch >= 0 && at !== null && i === touch + 8 + at) id = B.JUMP | id;
+      if (side) [ia, id] = [flip(ia), flip(id)];
+      G.step(st, side ? [id, ia] : [ia, id]);
+      if (touch < 0 && (d.pose === POSE.BLOCK || d.pose === POSE.HIT)) touch = i;
+      if (flash < 0 && st.superFreeze > 0) flash = i;
+      if (d.pose === POSE.THROWN) return true;
+    }
+    assert.ok(touch >= 0 && flash >= 0, "大地落としが出ない");
+    return false;
+  };
+  for (const side of [0, 1])
+    for (const dc of ["soma", "gou4", "genma4"])
+      for (const lead of [B.LIGHT, B.MEDIUM, B.SPECIAL | B.LIGHT | B.RIGHT]) {
+        for (const at of [-6, -3, -1]) assert.ok(!run(side, dc, lead, at, true), `${dc}：暗転の${-at}F前のジャンプで避けられない`);
+        assert.ok(run(side, dc, lead, 12, true), `${dc}：暗転してからのジャンプで避けられた`);
+        assert.ok(run(side, dc, lead, null, true), `${dc}：何もしない相手を掴めない`);
+        assert.ok(run(side, dc, lead, -2, false), `${dc}：のけぞっている相手を掴めない`);
+      }
+  console.log("OK 大地落としと暗転前のジャンプ: ガード中に暗転前に押せば避けられ、暗転してからでは掴まれる");
+});
+
 if (failed.length) process.exit(1);
