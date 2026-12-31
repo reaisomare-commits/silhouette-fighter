@@ -282,4 +282,36 @@ check("硬直明けのGG", () => {
   console.log(`OK 硬直明けのGG: 硬直が解けたフレームに弾が当たってもGGになる（${edge}通り）`);
 });
 
+// ver 0.17.5：画面中央で岩落とし（ゴウのS5系）を決めたあと、44をどのタイミング（0〜20F遅らせ）で出しても、
+// 起き上がった相手に、44を見てからの 66 > T や起き上がりのTで投げられない
+check("岩落としのあとの44", () => {
+  const caught = [];
+  for (const [k, b] of [["SA5", B.LIGHT], ["SB5", B.MEDIUM], ["SC5", B.HEAVY]])
+    for (const dc of ["soma", "gou4", "genma4"])
+      for (let delay = 0; delay <= 20; delay++)
+        for (const dash of [false, true])
+          for (let w = 0; w <= 12; w++) {
+            const st = near(["gou4", dc], 70);
+            const [a, d] = st.fighters;
+            let grabbed = false, free = -1, wake = -1, step = -1;
+            for (let i = 0; i < 200; i++) {
+              let ia = i === 0 ? B.SPECIAL | b : 0, id = 0;
+              if (free >= 0 && (i - free - delay === 0 || i - free - delay === 2)) ia = B.LEFT;
+              const u = wake >= 0 ? i - wake - w : -1;
+              if (u >= 0) id = dash ? (u === 0 || u === 2 ? B.LEFT : u > 2 && u % 2 ? B.THROW : 0) : u % 2 ? 0 : B.THROW;
+              G.step(st, [ia, id]);
+              if (a.grab) grabbed = true;
+              if (grabbed && free < 0 && !a.grab && G.isFree(a)) free = i;
+              if (step < 0 && a.action === POSE.BACKSTEP) step = i;
+              if (free >= 0 && wake < 0 && d.onGround && d.pose === POSE.STAND) wake = i;
+              if (step >= 0 && a.pose === POSE.THROWN) {
+                if (i - step <= CH.gou4.backDash.frames + CH.gou4.backDash.recovery + 1) caught.push(`${k} vs ${dc} 遅らせ${delay}F ${dash ? "66 > T" : "T"}`);
+                break;
+              }
+            }
+          }
+  assert.strictEqual(caught.length, 0, `44が投げられた：${caught.slice(0, 3).join("、")}`);
+  console.log("OK 岩落としのあとの44: 画面中央では、0〜20F遅らせても投げられない");
+});
+
 if (failed.length) process.exit(1);

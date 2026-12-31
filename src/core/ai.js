@@ -24,6 +24,10 @@
   const SEE = 10; // 相手の位置と姿勢が、何フレーム遅れて見えるか
   const SEE_MOVE = 15; // 相手の技の種類が、何フレームたつとわかるか
   const HOLD = 4; // 何フレームごとに考えるか
+  // 掴まれたのを見てから投げ抜けしてよいか（ver 0.17.5 の暫定の直し：false）。
+  // false なら、掴まれる前（受付の8F以内）にTを押していたときだけ抜けられる（「つよい」CPUと同じく、投げを読んでいたときだけ）。
+  // true で ver 0.17.4 と同じ（掴まれたことが遅れなしでわかるので、ほぼ必ず抜ける）
+  const TECH_AFTER_GRAB = false;
   const OPPONENTS = ["soma", "gou4", "genma4"]; // 相手のキャラの見分け（足すときは最後に。数が変わったら VERSION を上げる）
 
   // ---- 行動 ----
@@ -186,6 +190,7 @@
     const bars = me.gauge / G.GAUGE_FULL;
     if (G.canBurst(me)) on("burst");
     if (me.pose === POSE.THROWN) {
+      if (!TECH_AFTER_GRAB) return mask.some((v, i) => i > 0 && v); // 抜けるかどうかは掴まれる前に決まっている。できるのはバーストだけ
       on("throw");
       return true;
     }
