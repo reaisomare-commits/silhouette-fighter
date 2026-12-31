@@ -105,6 +105,7 @@
       move: null, // 出している技の名前（moves の中の名前）
       moveFrame: 0, // 技を出してから何フレーム目か（押したフレームが1）
       moveHit: false, // この技がもう当たった（ガードされた）か。1回の技で1回だけ当たる
+      moveRising: false, // 今の技を昇りで出したか（昇りJAのガード硬直の上限 BATTLE.riseLightStun に使う）
       airSpecialUsed: false, // このジャンプで空中の必殺技を出したか（4ボタンのキャラ）
       moveLanded: false, // この技がガードされずに当たったか（ジャンプで追いかけられるかの判定に使う）
       airLights: 0, // このジャンプで空中の弱を何発出したか（4ボタンのキャラ）
@@ -124,6 +125,8 @@
       juggle: 0, // カウンターで浮かされて、落ちるまでにあと何発当たるか
       glide: null, // 運ばれている・位置が入れ替わっている途中 { t, from, to }
       guardPaid: false, // 今のゲージガードの、始めの分のゲージを払ったか
+      guardPaidNow: false, // このフレームにゲージガードの分を払ったか（払って0になっても、そのフレームは成り立つ）
+      guardShort: false, // このフレーム、ゲージガードの始めの分が足りなかったか（ゲージガードにならない）
       holdAway: false, // このフレームで相手と反対を押しているか（空中のゲージガードの判定に使う）
       airSpecialBeaten: false, // 空中の必殺技の無敵が、相手の対空無敵の技に負けているか
       holdSpecial: false, // このフレームで必殺技ボタンを押しているか（ゲージガードの判定に使う）
@@ -307,8 +310,8 @@
     f.hitIndex = 0;
     if (isAirMove(name)) f.airAttackUsed = true;
     if (name === "airLight") f.airLights += 1;
+    f.moveRising = !f.onGround && f.vy < 0; // 昇りで出した技か（当たったときではなく、押したときで決める）
     const am = CHARACTERS[f.charId].moves[name];
-    if (am.reuse) f.reuseCool = am.reuse;
     if (am.stall || am.fly) {
       // 空中の必殺技は、出る前にふわっと止まる
       f.vy = 0;
@@ -485,6 +488,8 @@
     const super3 = f.onGround && (!f.move || (!f.moveHit && f.moveFrame <= BATTLE.throwInputWindow + 1) || superCancelable(f, opp));
     f.gauge -= BATTLE.cancel.cost * GAUGE_FULL;
     record(state, f, "cancel", "uses");
+    // すぐ必殺技も押されて3ゲージ技に変わったとき、RCの効き目を元に戻すために覚えておく
+    const undo = { cancelCombo: f.cancelCombo, holdRc: opp.hold ? !!opp.hold.rc : null, juggle: opp.juggle, juggleTime: opp.juggleTime };
     if (opp.combo > 0) {
       f.cancelCombo = true;
       opp.scaleDown += BATTLE.cancelScale;
@@ -507,7 +512,8 @@
     f.airLights = 0;
     f.pose = f.onGround ? POSE.STAND : POSE.JUMP;
     f.facing = Math.sign(opp.x - f.x) || f.facing;
-    f.cancelling = { x: 0, y: 0, super3 }; // super3＝このあとすぐ必殺技も押されたら、3ゲージ技に変えられるか
+    f.preJump = 0; // 踏み切りの途中でRCしたら、そのジャンプはやめる
+    f.cancelling = { x: 0, y: 0, super3, undo }; // super3＝このあとすぐ必殺技も押されたら、3ゲージ技に変えられるか
     f.cancelCool = BATTLE.cancel.cool;
     state.cancelFreeze = BATTLE.cancel.freeze;
     state.effects.push({ kind: "cancel", owner: state.fighters.indexOf(f), x: f.x / S, y: f.y / S - 80, life: 34, max: 34 });
@@ -611,7 +617,7 @@
 
   // ゲージガードをしているか：必殺技ボタンを押したまま、ガードの構え・ガード硬直にいる間（ゲージがあるときだけ）
   function gaugeGuarding(f) {
-    if (!fourButtons(f) || !f.holdSpecial || f.gauge <= 0) return false;
+    if (!fourButtons(f) || !f.holdSpecial || f.guardShort || (f.gauge <= 0 && !f.guardPaidNow)) return false;
     // 空中（BATTLE.gaugeGuard.air）：動ける状態で、相手と反対を押している間が構え
     if (BATTLE.gaugeGuard.air && !f.onGround && f.pose === POSE.JUMP && isFree(f) && f.holdAway) return true;
     return f.pose === POSE.BLOCK || f.pose === POSE.GUARD_STAND || f.pose === POSE.GUARD_CROUCH;
@@ -888,6 +894,9 @@
     if (f.lightAge < 99) f.lightAge += 1;
     if (f.throwPressAge < 99) f.throwPressAge += 1;
     if (f.bufferAge < 99) f.bufferAge += 1;
+    // ダウン中の先行入力は BATTLE.bufferLimit フレームで消える（ずっと前に押した攻撃が、起き上がりで出ないように）。
+    //   連続技の途中（ヒットストップ・硬直の間）の先行入力は今までどおり
+    if (f.buffer && BATTLE.bufferLimit > 0 && f.pose === POSE.DOWN && f.bufferAge > BATTLE.bufferLimit) f.buffer = null;
     const oldBuffer = f.buffer;
     if (f.heavyAge < 99) f.heavyAge += 1;
     if (f.mediumAge < 99) f.mediumAge += 1;
@@ -1492,9 +1501,17 @@
     f.y += f.vy;
     // ゲージガード：始めに start、そのあとは毎フレーム drain 減る。硬直の切れ目や着地では「続き」とみなし、start を取り直さない
     if (!f.holdSpecial || f.move || f.gauge <= 0 || (f.pose !== POSE.BLOCK && !f.holdBack && !f.holdAway)) f.guardPaid = false;
+    f.guardPaidNow = false;
+    f.guardShort = false;
     if (gaugeGuarding(f)) {
-      f.gauge = Math.max(0, f.gauge - BATTLE.gaugeGuard.drain - (f.guardPaid ? 0 : BATTLE.gaugeGuard.start));
-      f.guardPaid = true;
+      if (!f.guardPaid && f.gauge < BATTLE.gaugeGuard.start) {
+        // 始めの分も払えない：ゲージガードにならず、ゲージも減らない（ふつうのガードになる）
+        f.guardShort = true;
+      } else {
+        f.gauge = Math.max(0, f.gauge - BATTLE.gaugeGuard.drain - (f.guardPaid ? 0 : BATTLE.gaugeGuard.start));
+        f.guardPaid = true;
+        f.guardPaidNow = true; // 払ってゲージが0になっても、このフレームはゲージガードが成り立つ
+      }
     }
     // 押し返しは毎フレーム弱まる
     f.pushVx = Math.trunc((f.pushVx * 4) / 5);
@@ -1815,6 +1832,9 @@
 
   function spawnProjectile(state, f, m) {
     const pr = m.projectile;
+    // reuse の付いた技は、実際に撃てたときから数える（発生前に潰されたら、次をすぐ出せる）。
+    //   出し始めから数えたときと同じ間隔になるように、発生までの分を引く
+    if (m.reuse) f.reuseCool = m.reuse - (m.startup - 1);
     // 罠（呪縛陣）は1つまで。新しく置いたら古い方は消える
     if (pr.trap) state.projectiles = state.projectiles.filter((p) => !(p.trap && p.owner === sideOf(state, f)));
     state.projectiles.push({
@@ -2600,8 +2620,9 @@
     // 空中ガード（4ボタンのキャラだけ）：攻撃の来る方と反対を押していれば、跳んでいる間も防げる。空中ガードできない技がある
     if (!def.onGround) {
       if (!att || !fourButtons(def) || m.airBlock === false || !(isFree(def) || def.pose === POSE.BLOCK)) return false;
-      const away = proj ? Math.sign(proj.vx) : Math.sign(def.x - att.x) || -def.facing;
-      return def.holdX === away;
+      // 真上・真下から来る球（横の速さ0）は、球のいる方と反対を押す（何も押さなくても防げてしまわないように）
+      const away = proj ? Math.sign(proj.vx) || Math.sign(def.x - proj.x) || -def.facing : Math.sign(def.x - att.x) || -def.facing;
+      return def.holdX !== 0 && def.holdX === away;
     }
     // 自分で動ける地上の状態か、すでにガード中でないとガードできない
     const ready = def.onGround && ((isFree(def) && def.landingTimer === 0) || def.pose === POSE.BLOCK);
@@ -2767,8 +2788,8 @@
       const blockAdv = !proj && fullCharge(att) && m.charge.full.blockAdv !== undefined ? m.charge.full.blockAdv : m.blockAdv;
       let stun = base + blockAdv;
       if (gg && proj && !midMulti) stun -= ggRule.projectileStun;
-      // 昇りの空中弱は、ガードした側が先に動ける（次の空中攻撃を対空で落とせる）
-      if (BATTLE.riseLightStun && !proj && moveName === "airLight" && fourButtons(att) && def.onGround && att.vy <= 0) stun = Math.min(stun, BATTLE.riseLightStun);
+      // 昇りで出した空中弱・空中強は、ガードした側が先に動ける（次の空中攻撃や着地を対空で落とせる）。空中の必殺技・飛び道具はGGで返す
+      if (BATTLE.riseLightStun && !proj && (moveName === "airLight" || (BATTLE.riseHeavyStun && moveName === "airHeavy")) && fourButtons(att) && def.onGround && att.moveRising) stun = Math.min(stun, BATTLE.riseLightStun);
       def.stun = Math.max(1, stun, echo ? oldStun : 0);
       def.vx = 0;
       if (!def.onGround) {
@@ -3530,7 +3551,15 @@
         if (late && f.cancelling.super3 && f.specialAge === 0 && f.gauge + refund >= CHARACTERS[f.charId].moves.super3.cost * GAUGE_FULL) {
           f.gauge += refund;
           const opp = state.fighters[1 - i];
-          if (opp.combo > 0) opp.scaleDown -= BATTLE.cancelScale;
+          const u = f.cancelling.undo;
+          if (opp.combo > 0) {
+            // RCしなかったことにする：連続技の補正・縛り直し・空中の追撃の残りを元に戻す
+            opp.scaleDown -= BATTLE.cancelScale;
+            f.cancelCombo = u.cancelCombo;
+            if (opp.hold && u.holdRc !== null) opp.hold.rc = u.holdRc;
+            opp.juggle = u.juggle;
+            opp.juggleTime = u.juggleTime;
+          }
           f.cancelling = null;
           f.cancelCool = 0;
           state.cancelFreeze = 0;

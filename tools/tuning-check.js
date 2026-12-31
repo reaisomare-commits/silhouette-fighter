@@ -639,9 +639,14 @@ console.log("OK トレーニングの体力: 残り1でも A はダウンさせ�
     assert.ok(d.onGround && n === 1, `空中から着地で始めの分を ${n}回`);
   }
   {
+    // 始めの分（0.05本）が足りなければゲージガードにならず、ゲージも減らない（ver 0.17.3。前は全部払って成り立たなかった）
     const [st, d] = make(300);
     G.step(st, [0, on]);
-    assert.ok(d.gauge === 0 && !G.gaugeGuarding(d), "足りないのにゲージガードになった");
+    assert.ok(d.gauge === 300 && !G.gaugeGuarding(d), "足りないのにゲージガードになった・ゲージが減った");
+    // 始めの分ちょうどなら、払って0になったそのフレームは成り立つ
+    const [st2, d2] = make(start);
+    G.step(st2, [0, on]);
+    assert.ok(d2.gauge === 0 && G.gaugeGuarding(d2), "始めの分ちょうどなのに、そのフレームにゲージガードにならない");
   }
   console.log(`OK ゲージガードの消費: 始めに ${start / 10000}本、そのあと1秒で約 ${((drain * 60) / 10000).toFixed(2)}本。硬直の切れ目・着地では取り直さず、押し直すと取り直す`);
 }

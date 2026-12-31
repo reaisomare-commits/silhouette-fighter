@@ -18,6 +18,7 @@ Object.assign(globalThis.SF.characters.BATTLE, { airDropInPlace: false, holdFoll
 // ver 0.17.2 の調整（昇りJAのガード硬直・ゲージガード・対空無敵）も、ここでは前の動きに戻す（新しい動きは tools/tuning-check.js で確かめる）
 Object.assign(globalThis.SF.characters.BATTLE, { riseLightStun: 0, antiAirBeats: false, gaugeGuard: { start: 0, drain: 42, push: 200, pushAdd: 40, air: false, share: 40, both: false, projectileStun: 0 } });
 globalThis.SF.characters.BATTLE.cancel.cost = 0.5;
+globalThis.SF.characters.BATTLE.bufferLimit = 0; // ver 0.17.3 の先行入力の期限も切る（確かめは tools/fix-check.js）
 globalThis.SF.characters.BATTLE.kongo.reach = 30;
 globalThis.SF.characters.BATTLE.hyakki.every = 60;
 {
