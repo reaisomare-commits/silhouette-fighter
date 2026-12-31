@@ -399,9 +399,9 @@
         airMedium: { name: "昇り蹴り", startup: 6, active: 6, recovery: null, hitAdv: 8, blockAdv: 1, damage: 60, guard: "air", hitbox: { x1: -5, x2: 68, y1: 56, y2: 152 }, push: 12, airHit: "down", counter: { float: 9 } },
         airHeavy: { name: "落とし蹴り", startup: 9, active: 7, recovery: null, hitAdv: 13, blockAdv: 5, damage: 85, guard: "air", hitbox: { x1: 0, x2: 76, y1: 4, y2: 50 }, push: 14, airHit: "down", counter: { adv: 8 } },
         // 方向なし：環気。輪の形の衝撃波（画面に1つまで）。強いボタンほど速い
-        shotLight: { name: "環気・緩", kind: "special", startup: 14, active: 1, recovery: 28, hitAdv: 3, blockAdv: -4, damage: 60, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 60, y1: 75, y2: 120 }, push: 14, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 3.8, width: 30, height: 46, spawnX: 60, y: 94 } },
-        shotMedium: { name: "環気", kind: "special", startup: 14, active: 1, recovery: 28, hitAdv: 3, blockAdv: -6, damage: 65, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 60, y1: 75, y2: 120 }, push: 14, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 6.5, width: 30, height: 46, spawnX: 60, y: 94 } },
-        shotHeavy: { name: "環気・迅", kind: "special", startup: 14, active: 1, recovery: 30, hitAdv: 3, blockAdv: -8, damage: 70, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 60, y1: 75, y2: 120 }, push: 14, airHit: "down", counter: { adv: 6 }, projectile: { speed: 10.5, width: 30, height: 46, spawnX: 60, y: 94 } },
+        shotLight: { name: "環気・緩", kind: "special", startup: 14, active: 1, recovery: 28, hitAdv: 0, blockAdv: -6, damage: 60, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 60, y1: 75, y2: 120 }, push: 14, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 3.8, width: 30, height: 46, spawnX: 60, y: 94 } },
+        shotMedium: { name: "環気", kind: "special", startup: 14, active: 1, recovery: 28, hitAdv: 0, blockAdv: -6, damage: 65, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 60, y1: 75, y2: 120 }, push: 14, airHit: "stand", counter: { adv: 6 }, projectile: { speed: 6.5, width: 30, height: 46, spawnX: 60, y: 94 } },
+        shotHeavy: { name: "環気・迅", kind: "special", startup: 14, active: 1, recovery: 30, hitAdv: 0, blockAdv: -8, damage: 70, guard: "mid", hitbox: null, hurtExtend: { x1: 0, x2: 60, y1: 75, y2: 120 }, push: 14, airHit: "down", counter: { adv: 6 }, projectile: { speed: 10.5, width: 30, height: 46, spawnX: 60, y: 94 } },
         // 前：踏雷肘。弱＝防がれても有利な牽制、中＝相手を端へ運ぶ、強＝当てると位置が入れ替わる（中・強は防がれると反撃される）
         rushLight: { name: "踏雷肘・刻", kind: "special", startup: 14, active: 3, recovery: 14, hitAdv: 5, blockAdv: 2, damage: 60, guard: "mid", hitbox: { x1: 10, x2: 68, y1: 65, y2: 122 }, push: 22, lunge: { from: 7, to: 14, speed: 7 }, airHit: "stand", counter: { adv: 8 } },
         rushMedium: { name: "踏雷肘・運", kind: "special", startup: 16, active: 4, recovery: 24, hitAdv: "down", blockAdv: -11, damage: 90, guard: "mid", hitbox: { x1: 10, x2: 68, y1: 65, y2: 122 }, push: 16, lunge: { from: 7, to: 17, speed: 10 }, carry: { push: 190 }, fall: "slow", airHit: "down", counter: { down: 15 } },
@@ -637,8 +637,9 @@
     holdFollowUp: true, // 闇柱・極（ゲンマ）で縛っている間も攻撃が当たる（当たると縛りが解けて落ちる）
     holdOnce: true, // 縛られている相手に闇柱・極が当たっても縛り直さない（SC2 > SC2 > … で浮かせ続けないように）。縛っている間にRCを使えば縛り直せる。false で前と同じ
     preJumpDodge: true, // 投げ抜けできない投げ（岩落とし・金剛中の投げなど）は、踏み切り中の相手を掴めない。false で踏み切り中も掴む
+    preJumpThrowDodge: true, // ver 0.17.5：ふつうの投げ（T・T4）も、踏み切り中の相手を掴めない。false で前と同じ（踏み切り中も掴む）
     trapMid: true, // 罠（呪縛陣）を、しゃがみガードだけでなく立ちガードでも防げるようにする。false で前と同じ下段
-    preJump: 3, // ジャンプの踏み切り（F）。この間は地上の立ち状態（投げは投げ抜けできる）で、そのあと空中へ。0 で前と同じ（押したフレームに跳ぶ）
+    preJump: 3, // ジャンプの踏み切り（F）。この間は地上の立ち状態（投げは掴めない）で、そのあと空中へ。0 で前と同じ（押したフレームに跳ぶ）
     downFrames: 50, // ダウンしてから起き上がるまで（F、この間は攻撃が当たらない）
     introFrames: 100, // ラウンド開始の表示の時間（F）
     roundEndFrames: 150, // KO・時間切れの表示の時間（F）

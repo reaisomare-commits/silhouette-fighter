@@ -22,8 +22,12 @@ globalThis.SF.characters.BATTLE.bufferLimit = 0; // ver 0.17.3 の先行入力�
 globalThis.SF.characters.BATTLE.kongo.reach = 30;
 globalThis.SF.characters.BATTLE.hyakki.every = 60;
 {
-  // ゴウ・ゲンマの技の数字も ver 0.16.0 に戻す
+  // 技の数字も ver 0.16.0 に戻す
   const C = globalThis.SF.characters.CHARACTERS;
+  // ソウマの環気の有利（ver 0.17.5 で減らした。今の数字は tools/fix-check.js・tools/tuning-check.js で確かめる）
+  Object.assign(C.soma.moves.shotLight, { hitAdv: 3, blockAdv: -4 });
+  Object.assign(C.soma.moves.shotMedium, { hitAdv: 3 });
+  Object.assign(C.soma.moves.shotHeavy, { hitAdv: 3 });
   const g = C.gou4.moves;
   Object.assign(C.gou4.forwardDash, { invincible: 0, cancelAny: false, cancelScale: 0 });
   Object.entries({ standLight: 7, crouchLight: 7, standMedium: 10, crouchMedium: 10, standHeavy: 18, crouchHeavy: 13 }).forEach(([k, v]) => (g[k].startup = v));

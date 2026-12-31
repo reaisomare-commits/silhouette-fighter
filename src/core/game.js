@@ -1559,7 +1559,7 @@
 
   // ステップ・ダッシュ・バックステップを始める
   // ジャンプを始める。BATTLE.preJump（ver 0.17.0 の調整）が1以上なら、まずそのフレーム数だけ地上で立ったまま踏み切る（踏み切り）。
-  // 踏み切りの間は地上の立ち状態なので、地上の攻撃・罠・投げが当たる（ふつうの投げは投げ抜けできる）。ガードや別の行動はできない
+  // 踏み切りの間は地上の立ち状態なので、地上の攻撃・罠が当たる（投げは掴まれない。BATTLE.preJumpDodge・preJumpThrowDodge）。ガードや別の行動はできない
   function startJump(f, st, vx) {
     if (BATTLE.preJump > 0) {
       f.preJump = BATTLE.preJump;
@@ -3158,7 +3158,9 @@
       const noTech = m && (m.noTech || (att.kongo > 0 && BATTLE.kongo.reach > 0));
       // ver 0.17.0 の調整（BATTLE.preJumpDodge）：投げ抜けできない投げは、ジャンプの踏み切り中の相手を掴めない（跳べば避けられる）
       const untechable = noTech && (def.freeFor < BATTLE.untechableThrowGuard || (BATTLE.preJumpDodge && def.preJump > 0));
-      const can = antiAir ? airGrabbable(def) : lock ? lockGrabbable(def) : m && m.hitstunGrab ? hitstunGrabbable(def) : throwable(def) && !untechable;
+      // ふつうの投げ（T・T4）も、踏み切り中は掴めない（BATTLE.preJumpThrowDodge）
+      const hopping = !noTech && BATTLE.preJumpThrowDodge && def.preJump > 0;
+      const can = antiAir ? airGrabbable(def) : lock ? lockGrabbable(def) : m && m.hitstunGrab ? hitstunGrabbable(def) : throwable(def) && !untechable && !hopping;
       if (box && body && can && overlap(box, body)) grabs.push([att, def]);
     }
     if (grabs.length === 2) {

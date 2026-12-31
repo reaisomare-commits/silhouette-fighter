@@ -314,4 +314,28 @@ check("岩落としのあとの44", () => {
   console.log("OK 岩落としのあとの44: 画面中央では、0〜20F遅らせても投げられない");
 });
 
+// ver 0.17.5：A > A > 環気（SA5・SB5・SC5）を近くで当てても、ソウマが先に動けない（同じ形をくり返して攻め続けられないように）
+check("A > A > 環気のあと", () => {
+  for (const [name, b] of [["SA5", B.LIGHT], ["SB5", B.MEDIUM], ["SC5", B.HEAVY]])
+    for (const dc of ["soma", "gou4", "genma4"])
+      for (const guard of [false, true]) {
+        const st = near(["soma", dc], 56);
+        const [a, d] = st.fighters;
+        const route = [B.LIGHT, B.LIGHT, B.SPECIAL | b];
+        let n = 0, touch = 0, press = true, me = -1, opp = -1;
+        for (let i = 0; i < 160 && (me < 0 || opp < 0); i++) {
+          const [hp, stun] = [d.health, d.stun];
+          G.step(st, [press && n < 3 ? route[n++] : 0, guard ? B.RIGHT | B.DOWN : 0]);
+          press = d.health < hp || d.stun > stun;
+          if (press) touch += 1;
+          if (touch < 3 || st.hitstop) continue;
+          if (me < 0 && G.isFree(a)) me = i;
+          if (opp < 0 && d.stun === 0) opp = i;
+        }
+        assert.strictEqual(touch, 3, `${name} vs ${dc}：3つとも触れない`);
+        assert.ok(opp <= me, `${name} vs ${dc}（${guard ? "ガード" : "ヒット"}）：ソウマが ${opp - me}F 先に動ける`);
+      }
+  console.log("OK A > A > 環気のあと: 近くで当てても防がれても、ソウマは先に動けない");
+});
+
 if (failed.length) process.exit(1);
