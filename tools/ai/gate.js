@@ -2,7 +2,7 @@
 // 使い方: node tools/ai/gate.js 候補の ai-data.js [--now 今の ai-data.js（初めの値は src/core/ai-data.js）] [--people 60（相手の種類・キャラの組み合わせごと）] [--threads 4] [--json 保存先] [--only-now（今のモデルだけを測る）]
 //   相手はいつも同じ（tools/ai/fixed-opponents.js に入れた、ver 0.17.2 の土台と、練習に使っていない別の学習のモデル。ゲームのAIを入れ替えても変えない）
 //   1人の相手と6ラウンド続けて戦い、癖の記録は次のラウンドへ持ち越す（ゲームの中と同じ）。
-//   どちらのモデルも、癖をまったく記録しない場合（読まない）でも戦わせ、癖読みそのものの効果を測る。
+//   どちらのモデルも、癖のある人とは、癖をまったく記録しない場合（読まない）と、記録は見るが専門AIに切りかえない場合でも戦わせ、癖読みそのものの効果を測る。
 // 合格（キャラごと）：どの種類の相手でも、差の下限（95%）が −3ポイントより上。そのうえで、全部をならした差の下限が 0 より上
 const { Worker, isMainThread, parentPort, workerData } = require("node:worker_threads");
 const fs = require("node:fs");
@@ -20,7 +20,9 @@ const KINDS = {
   mild: "弱い癖（練習より弱い）",
   strong: "強い癖",
   change: "途中で癖が変わる人",
+  otherStrong: "強い癖（練習に使っていない学習）",
 };
+const HABITS = ["mild", "strong", "change", "otherStrong"];
 const LIMIT = -3;
 
 // ai-data.js の形のファイルを、今のゲームのデータと混ぜずに読む
@@ -47,7 +49,7 @@ const habit = (deed, k) => SCENES.map(() => DEEDS.map((_, d) => (d === deed ? k 
 function person(kind, p, round) {
   const d = p % DEEDS.length;
   if (kind === "mild") return habit(d, 3);
-  if (kind === "strong") return habit(d, 6.5);
+  if (kind === "strong" || kind === "otherStrong") return habit(d, 6.5);
   if (kind === "change") return habit(round < ROUNDS / 2 ? d : (d + 3) % DEEDS.length, 5);
   return null;
 }
@@ -62,9 +64,9 @@ function meet({ file, char, oppChar, kind, p, read }) {
     const side = (p + r) % 2;
     const seed = 40000000 + p * 100 + r;
     const st = SF.game.createGame(seed, side ? [oppChar, char] : [char, oppChar], { intro: false });
-    const me = AI.createAi(mine.get(char), seed + 1, { table, rate: mine.rate, book: (id) => mine.get(`${char}_${id}`), noRead: !read });
+    const me = AI.createAi(mine.get(char), seed + 1, { table, rate: mine.rate, book: read === "table" ? null : (id) => mine.get(`${char}_${id}`), noRead: !read });
     const byRule = kind === "cpu";
-    const opp = byRule ? SF.cpu.createCpu(2, seed + 2) : AI.createAi(fixed.get(`${oppChar}_${kind === "other" ? "other" : "base"}`), seed + 2, { bias: person(kind, p, r), rate: fixed.rate });
+    const opp = byRule ? SF.cpu.createCpu(2, seed + 2) : AI.createAi(fixed.get(`${oppChar}_${/^other/.test(kind) ? "other" : "base"}`), seed + 2, { bias: person(kind, p, r), rate: fixed.rate });
     for (let i = 0; i < 4000 && st.round.phase === SF.game.PHASE.FIGHT; i++) {
       const a = AI.input(me, st, side);
       const b = byRule ? SF.cpu.input(opp, st, 1 - side) : AI.input(opp, st, 1 - side);
@@ -99,7 +101,7 @@ async function main() {
   const people = Number(opt("--people", 60));
   const jobs = [];
   const CHUNK = 10;
-  for (const char of AI.OPPONENTS) for (const oppChar of AI.OPPONENTS) for (const kind of Object.keys(KINDS)) for (const who in files) for (const read of [true, false]) for (let from = 0; from < people; from += CHUNK) jobs.push({ file: files[who], who, char, oppChar, kind, read, from, n: Math.min(CHUNK, people - from) });
+  for (const char of AI.OPPONENTS) for (const oppChar of AI.OPPONENTS) for (const kind of Object.keys(KINDS)) for (const who in files) for (const read of HABITS.includes(kind) ? [true, "table", false] : [true]) for (let from = 0; from < people; from += CHUNK) jobs.push({ file: files[who], who, char, oppChar, kind, read, from, n: Math.min(CHUNK, people - from) });
   const got = {}; // 名前 → 人ごとの勝率
   const threads = Number(opt("--threads", 4));
   let next = 0;
@@ -123,8 +125,9 @@ async function main() {
     for (const who in files) {
       c.win[who] = Object.fromEntries(Object.keys(KINDS).map((k) => [k, +(mean(Object.values(list(who, char, k, true))) * 100).toFixed(1)]));
       console.log(`  ${who === "now" ? "今　　" : "新しい"} 勝率：${Object.entries(c.win[who]).map(([k, v]) => `${KINDS[k]} ${v}%`).join("、")}`);
-      c.reading[who] = judge(Object.fromEntries(["mild", "strong", "change"].map((k) => [k, diff(list(who, char, k, true), list(who, char, k, false))])));
-      console.log(`  　　　 癖読みの効果（読まないときとの差）：${show(c.reading[who].all)}`);
+      const effect = (read) => judge(Object.fromEntries(HABITS.map((k) => [k, diff(list(who, char, k, read), list(who, char, k, false))])));
+      c.reading[who] = { full: effect(true), table: effect("table") };
+      console.log(`  　　　 癖読みの効果（読まないときとの差）：専門AIに切りかえる ${show(c.reading[who].full.all)}、切りかえない ${show(c.reading[who].table.all)}`);
     }
     if (files.new) {
       c.judge = judge(Object.fromEntries(Object.keys(KINDS).map((k) => [k, diff(list("new", char, k, true), list("now", char, k, true))])));

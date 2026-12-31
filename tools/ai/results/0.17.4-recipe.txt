@@ -1,0 +1,7 @@
+ver 0.17.4 種 174 league 45分 base 30分 専門 12分 前のモデル /tmp/L/old 足した相手 /tmp/L/run2
+5426dd817c160072185749a7eaacc351959187de90cbe145ee6f1a29a9bc50a1  src/core/characters.js
+650664b6beef0234618aff6cd591ddd78ea21708103c05974e24314ac25ed5ae  src/core/game.js
+4cee63f53c056e86fb56372aed48c43e6cb16bd0ab05702eeaced1b40697dd72  src/core/cpu-play.js
+9ef017947c690115752aca62563cb302af68a2d07ede8f916f45406638f76a0d  src/core/combo-data.js
+2cdbec1e1dee4ff689c276bca4072666b45ad2dc385c6c75c9fd963c2ae77fde  src/core/setplay-data.js
+62f36b95df1d3716eed8ca037767e472879c462c2b9682b1a2586008ad2d35d9  src/core/ai.js
