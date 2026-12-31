@@ -112,55 +112,6 @@
       <p id="ab-status">条件を選んで「開始」を押してください。同じ条件と種なら、何度やっても同じ結果になります。</p>
       <div id="ab-result"></div>
     </div>
-    <div id="learning" class="page" hidden>
-      <h2>学習AIをきたえる</h2>
-      <p class="intro">学習AIは、対戦をくり返して「この距離・この状況では何をすると勝てるか」を自分で覚えるCPUです（機械学習の一つ、強化学習）。
-        はじめから少し学習した状態で入っていて、ここでさらに学習させられます。学習した結果はこのブラウザに保存され、
-        「プレイヤー VS CPU」「CPU VS CPU」「自動対戦と記録」で強さに「学習AI」を選ぶと使われます。
-        プレイヤー VS CPU で「あなたから学ぶ」を「する」にすると、あなた専用の学習AIが試合をしながら学び、あなたの戦い方に合わせて変わっていきます。</p>
-      <div class="form">
-        <label>学習するキャラ <select id="ln-char0"></select></label>
-        <label>相手のキャラ <select id="ln-char1"></select></label>
-        <label>練習相手 <select id="ln-opp"></select></label>
-        <label>試合数
-          <select id="ln-matches">
-            <option>300</option>
-            <option selected>1000</option>
-            <option>3000</option>
-            <option>10000</option>
-          </select>
-        </label>
-      </div>
-      <div class="buttons">
-        <button id="ln-start" class="primary">学習スタート</button>
-        <button id="ln-stop" disabled>中止</button>
-        <button id="ln-eval-btn">実力をはかる（つよいCPUと200試合）</button>
-        <button id="ln-back">タイトルにもどる</button>
-      </div>
-      <progress id="ln-bar" value="0"></progress>
-      <p id="ln-status">キャラと練習相手を選んで「学習スタート」を押してください。</p>
-      <p id="ln-eval"></p>
-      <canvas id="ln-chart" width="960" height="360"></canvas>
-      <p class="note">グラフ：学習中の勝率（50試合ごと）。学習中はわざと色々な行動を試すので、実力より少し低めに出ます。</p>
-      <h3>学習の記録</h3>
-      <div class="table-wrap"><table id="ln-tables"></table></div>
-      <h3>学習AIの考え（よくある場面で選ぶ行動）</h3>
-      <p class="note">上の「学習するキャラ」と「相手のキャラ」の組み合わせで、経験の多い場面から順に、いちばん良いと考えている行動です。</p>
-      <div class="table-wrap"><table id="ln-think"></table></div>
-      <h3>あなたとの対戦から学んだ学習AI</h3>
-      <p id="ln-player" class="intro"></p>
-      <div class="buttons">
-        <button id="ln-player-reset">あなたとの対戦で学んだ分を消す</button>
-      </div>
-      <h3>学習データ</h3>
-      <div class="buttons">
-        <button id="ln-save">ファイルに保存</button>
-        <button id="ln-load">ファイルから読み込む</button>
-        <button id="ln-default">最初の学習データにもどす</button>
-        <button id="ln-reset">何も覚えていない状態にする</button>
-        <input id="ln-file" type="file" accept=".json,application/json" hidden />
-      </div>
-    </div>
     <script src="src/core/constants.js"></script>
     <script src="src/core/rng.js"></script>
     <script src="src/core/input.js"></script>
@@ -176,9 +127,6 @@
     <script src="src/core/habits.js"></script>
     <script src="src/core/ai.js"></script>
     <script src="src/core/ai-data.js"></script>
-    <script src="src/core/learn.js"></script>
-    <script src="src/core/learn-train.js"></script>
-    <script src="src/core/learned-data.js"></script>
     <script src="src/core/menu.js"></script>
     <script src="src/core/autobattle.js"></script>
     <script src="src/browser/keyboard.js"></script>
@@ -186,7 +134,6 @@
     <script src="src/browser/renderer.js"></script>
     <script src="src/browser/sound.js"></script>
     <script src="src/browser/autobattle-page.js"></script>
-    <script src="src/browser/learn-page.js"></script>
     <script src="src/browser/main.js"></script>
   </body>
 </html>

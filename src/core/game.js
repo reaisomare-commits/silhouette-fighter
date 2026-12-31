@@ -553,6 +553,12 @@
     f.dizzy = false;
     f.glide = null;
     f.crouching = false;
+    // 闇柱・極の縛り・はね返り・ゆっくり落ちる状態も解く（残すと重力が効かず浮いたままになる）
+    f.hold = null;
+    f.bounce = 0;
+    f.slowFall = false;
+    f.juggleTime = 0;
+    f.downCut = 0;
     startMove(state, f, "burst");
     // 気をためる輪（ガードする側への合図）。破裂の光は当たる時間の始めに出す
     state.effects.push({ kind: "cancel", owner: state.fighters.indexOf(f), x: f.x / S, y: f.y / S - 80, life: 20, max: 20 });
@@ -568,10 +574,11 @@
       if (f.move !== "burst" || f.moveHit || !isActive(f)) return;
       const m = moveData(f);
       const opp = state.fighters[1 - i];
-      for (const p of state.projectiles) if (p.owner === 1 - i) p.dead = true;
+      const box = boxAt(f, m.area);
+      // 相手の飛び道具は、バーストの範囲に入っているものだけ消す
+      for (const p of state.projectiles) if (p.owner === 1 - i && !p.dead && projectileIn(p, box)) p.dead = true;
       const body = hurtbox(opp);
       if (locksBurst(opp)) return;
-      const box = boxAt(f, m.area);
       if (!body || !overlap(box, body)) return;
       const dir = Math.sign(opp.x - f.x) || f.facing;
       f.moveHit = true;
@@ -1503,6 +1510,7 @@
       f.airSpecialUsed = false;
       f.floating = false;
       f.floatLeft = 0;
+      if (f.pose !== POSE.LAUNCH && f.pose !== POSE.AIR_HIT) f.hold = null; // 念のため：縛りは浮いている間だけ
       if (f.pose === POSE.LAUNCH && f.bounce > 0) {
         // 地面ではね返る
         f.bounce -= 1;
@@ -1791,6 +1799,11 @@
     if (m.kind !== "throw") return null;
     // 金剛の間は、掴める距離が伸びる
     return boxAt(f, f.kongo > 0 ? { ...m.hitbox, x2: m.hitbox.x2 + BATTLE.kongo.reach } : m.hitbox);
+  }
+
+  // 飛び道具が範囲 box に入っているか（バーストで消すとき）
+  function projectileIn(p, box) {
+    return overlap(projectileBox(p), box);
   }
 
   // 飛び道具の当たる範囲
@@ -2732,10 +2745,10 @@
     const fy = (Math.max(box.top, body.top) + Math.min(box.bottom, body.bottom)) / 2;
 
     // 踏ん張り（ゴウの大張り手）：1発だけ受け止めて、技を止めずに出し続ける（ダメージは受ける。ゲージ技は受け止められない）
-    if (!blocked && moveName !== "super" && armorActive(def)) {
+    if (!blocked && moveName !== "super" && m.kind !== "super" && armorActive(def)) {
       def.armorUsed = true;
       if (!def.onGround && def.kongo > 0) def.jumpArmorUsed = true;
-      record(state, att, moveName, "damage", dealDamage(state, att, def, m.damage, false, moveName));
+      record(state, att, moveName, "damage", dealDamage(state, att, def, power, false, moveName));
       state.hitstop = Math.max(state.hitstop, BATTLE.hitstopHit);
       state.effects.push({ kind: "hit", x: fx, y: fy, life: 14 });
       state.effects.push({ kind: "text", text: "踏ん張り！", x: def.x / S, y: def.y / S - fighterHeight(def) - 30, life: 45 });
@@ -3045,7 +3058,7 @@
       const e = att.echo && att.echo.now;
       const ebox = e && echoBox(e, def);
       const ebody = ebox && touching(ebox, def);
-      if (ebody && !(isAirSpecial(e.charId, e.move) && beatsAirSpecials(def))) hits.push({ att: e, def, m: cloneMove(e.charId, e.move), box: ebox, body: ebody, p: null, rank: hitRank(e.move), name: e.move });
+      if (ebody && !(!e.onGround && airInvincible(def)) && !(isAirSpecial(e.charId, e.move) && beatsAirSpecials(def))) hits.push({ att: e, def, m: cloneMove(e.charId, e.move), box: ebox, body: ebody, p: null, rank: hitRank(e.move), name: e.move });
     }
     for (const p of state.projectiles) {
       const att = p.clone ? cloneShooter(state, p) : state.fighters[p.owner];
