@@ -186,7 +186,8 @@
     const dist = Math.abs(me.x - opp.x) / S;
     for (const [name, button] of [["standMedium", B.MEDIUM], ["standLight", B.LIGHT]]) {
       const m = moves[name];
-      if (left > m.startup && dist < m.hitbox.x2 + CHARACTERS[opp.charId].width / 2 - 3) return button;
+      // しゃがんだ相手の頭の上を通る技（ゴウのBなど）は使わない（ver 0.17.5）
+      if (left > m.startup && dist < m.hitbox.x2 + CHARACTERS[opp.charId].width / 2 - 3 && m.hitbox.y1 < G.fighterHeight(opp)) return button;
     }
     return 0;
   }
