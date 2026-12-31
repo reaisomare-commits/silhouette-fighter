@@ -72,17 +72,10 @@
     a.x = Math.round((x - gap) * S);
     a.gauge = d.gauge = G.GAUGE_FULL;
   }
-  function withEcho(st) {
-    st.fighters[0].gauge = 3 * G.GAUGE_FULL;
-    G.step(st, [B.SUPER3, 0]);
-    const a = st.fighters[0];
-    // ゴウの金剛は影ではなく、暗転が終わって動けるようになるまで
-    for (let i = 0; i < 100 && !(a.echo && a.echo.now) && !(a.kongo > 0 && G.isFree(a) && st.superFreeze === 0); i++) G.step(st, [0, 0]);
-  }
   // 起き上がり：ref＝相手が動けるようになるフレーム
   function wakeup({ chars, where, gap, echo }) {
     const st = G.createGame(1, chars, { intro: false, training: true });
-    if (echo) withEcho(st);
+    if (echo) K.startSuper3(st);
     place(st, where, gap);
     const d = st.fighters[1];
     Object.assign(d, { pose: POSE.DOWN, downTimer: WAKE, downFrame: 1 });
@@ -175,9 +168,18 @@
     throwBack: { label: "投げ・投げ抜け", act: "throw" },
     lateTech: { label: "少し遅れて投げ抜け", act: "throw", late: 6 },
     backdash: { label: "バックステップ", act: "backdash" },
-    reversal: { label: "天衝掌・払（無敵）", act: "sdLight" },
-    super1: { label: "重環掌（1ゲージ・無敵）", act: "super1", gauge: 1 },
+    reversal: { label: "切り返しの必殺技", act: "reversal" }, // REVERSAL
+    super1: { label: "1ゲージ技", act: "super1", gauge: 1 },
+    gaugeGuard: { label: "ゲージガード（しゃがみ）", gg: true, react: true, gauge: 1 },
+    antiAir: { label: "しゃがみガードしながら、跳びを見て対空", antiAir: true, react: true },
+    // バーストは入れていない：2本使うので、調べる場面（ゲージなし・1本）では出せない
   };
+  // 切り返しに使う必殺技：ソウマ＝天衝掌・払、ゴウ＝岩落とし・小（最速のコマンド投げ）、ゲンマ＝闇柱・速
+  const REVERSAL = { gou4: B.SPECIAL | B.LIGHT };
+  // 跳びを見てから出す対空：ゴウ＝つかみ上げ、ほか＝切り返しの必殺技と同じ
+  const ANTI_AIR = { gou4: B.SPECIAL | B.DOWN | B.MEDIUM };
+  const SEE_JUMP = 14; // 跳んだのが見えて、対空を出せるまでのフレーム
+  const BAR_COST = 100; // 1ゲージを何ダメージぶんと数えるか（ゲージを使う攻めと返しは、使った分を引く）
   // 動けるようになる1フレーム前から押しておく入力（先行入力として残る）。i＝動けるまでのフレーム
   function defenceInput(def, left, f) {
     const fwd = f.facing === 1 ? B.RIGHT : B.LEFT;
@@ -185,7 +187,7 @@
     if (def.act === "backdash") return left === 3 || left === 1 ? back : 0;
     if (left !== 1) return null;
     if (def.act === "jumpBack") return B.JUMP | back;
-    return { jumpF: B.JUMP | fwd, nLight: B.LIGHT, throw: B.THROW, sdLight: B.SPECIAL | B.DOWN | B.LIGHT, super1: B.SUPER1 }[def.act];
+    return { jumpF: B.JUMP | fwd, nLight: B.LIGHT, throw: B.THROW, reversal: REVERSAL[f.charId] || B.SPECIAL | B.DOWN | B.LIGHT, super1: B.SUPER1 }[def.act];
   }
 
   const recovery = (f) => {
@@ -198,16 +200,14 @@
     const wait = f.stun;
     if (f.move || (f.stun > 0 && f.pose !== POSE.BLOCK) || wait > 1) return 0;
     const left = recovery(opp) - wait;
-    const dist = Math.abs(f.x - opp.x) / S;
     const m = G.moveData(opp);
     if (opp.moveFrame < m.startup + m.active) return 0;
-    if (left >= 9 && dist < 110) return B.MEDIUM;
-    if (left >= 6 && dist < 88) return B.LIGHT;
-    return 0;
+    return K.punishButton(f, opp, left);
   }
 
   // 1回戦わせる。sit＝場面、atk＝攻め方、def＝返し方、react＝遅い攻撃を見てから防ぐか、shift＝攻めのタイミングのずれ
-  // 返り値 { by: 0＝攻めが当てた・1＝当てられた・-1＝どちらも当たらない, move, counter, chip }
+  // 返り値 { by: 0＝攻めが当てた・1＝当てられた・2＝相打ち・-1＝どちらも当たらない, move, counter, chip }
+  //   hit＝攻めの当たり・hurt＝返しの当たり { move, counter, air: 当たる前に受けた側が空中にいたか }。spent＝使ったゲージの差（返し − 攻め。本）
   function duel(sit, atk, def, react, shift) {
     const st = K.cloneState(sit.st);
     const [a, d] = st.fighters;
@@ -221,6 +221,8 @@
     let slow = 0; // 攻撃（やジャンプ）が見えているフレーム数
     let airFor = 0;
     let landed = 99;
+    let spent = 0;
+    const last = ["", ""]; // 最後に出した技（掴んだあとは move が消えるので）
     for (let t = 0; t < Math.max(lastStep, sit.ref) + 75; t++) {
       // --- 攻め ---
       let ai = K.inputAt(steps, t, a, memo);
@@ -260,33 +262,64 @@
           else if (!def.fuzzy && airFor >= REACT || (landed > 0 && landed < REACT - 6)) stand = true;
         }
         di = !d.onGround ? (d.x < a.x ? B.LEFT : B.RIGHT) : dBack | (stand ? 0 : B.DOWN);
+        if (def.gg) di |= B.GAUGE_GUARD;
+        // 落ちてきて、もうすぐ届く高さと距離なら対空（見てからなので、react のとき＝半分の確率でだけ間に合う）
+        if (def.antiAir && react && !frozen && airFor >= SEE_JUMP && a.vy > 0 && G.isFree(d) && d.onGround && d.y - a.y < 130 * S && Math.abs(a.x - d.x) < 95 * S) di = ANTI_AIR[d.charId] || B.SPECIAL | B.DOWN | B.LIGHT;
         if (t % 2) {
           const p = punish(d, a, 0);
           if (p) di = p;
         }
       }
       const h0 = [a.health, d.health];
+      const g0 = [a.gauge, d.gauge];
+      const air = [!a.onGround, !d.onGround];
+      const shots = [0, 1].map((k) => st.projectiles.filter((p) => p.owner === k).map((p) => p.move).pop());
+      st.fighters.forEach((f, k) => (last[k] = f.move || last[k]));
       G.step(st, [ai, di]);
-      if (d.combo > 0) return { by: 0, move: d.pose === POSE.HIT || d.pose === POSE.LAUNCH || d.pose === POSE.AIR_HIT ? hitMove(a) : a.move, counter: st.effects.some((e) => e.counter && e.text) };
-      if (a.combo > 0) return { by: 1, move: hitMove(d), counter: false };
+      spent += (Math.max(0, g0[1] - d.gauge) - Math.max(0, g0[0] - a.gauge)) / G.GAUGE_FULL;
+      if (d.combo > 0 || a.combo > 0) {
+        const counter = st.effects.some((e) => e.counter && e.text);
+        const hit = d.combo > 0 ? { move: hitMove(a, last[0], shots[0]), counter, air: air[1] } : null;
+        const hurt = a.combo > 0 ? { move: hitMove(d, last[1], shots[1]), counter: false, air: air[0] } : null;
+        return { by: hit && hurt ? 2 : hit ? 0 : 1, hit, hurt, chip, spent };
+      }
       chip += Math.max(0, h0[1] - d.health) - Math.max(0, h0[0] - a.health);
     }
-    return { by: -1, chip };
+    return { by: -1, chip, spent };
   }
-  // 今当てた技。投げきった直後は move がもう消えている
-  function hitMove(f) {
-    if (f.move) return f.move;
-    if (f.pose === POSE.THROW) return "throw";
-    return f.echo && f.echo.now && f.echo.now.move ? f.echo.now.move : "shotLight";
+  // 今当てた技。投げきった直後は move がもう消えている。shot＝当たる前に飛んでいた自分の弾、last＝最後に出した技
+  function hitMove(f, last, shot) {
+    if (f.move && f.moveHit) return f.move;
+    if (f.pose === POSE.THROW) return last || "throw";
+    return shot || f.move || (f.echo && f.echo.now && f.echo.now.move) || last;
   }
 
   // ---- 得点 ----
-  const STARTER = { standLight: "light", crouchLight: "low", standMedium: "medium", crouchMedium: "lowMedium", standHeavy: "heavy", crouchHeavy: "sweep", feintHeavy: "overhead", airHeavy: "jumpin", airLight: "light", throw: "throw", grabLight: "grab", grabMedium: "grab", grabHeavy: "grab", stompHeavy: "stomp" };
   // 当てたあとに入るダメージ。values＝始動ごとのダメージ（gauge 本から）
-  function worth(ch, r, values) {
-    const s = r.counter && r.move === "standHeavy" ? "crumple" : STARTER[r.move];
-    const m = ch.moves[r.move];
-    return Math.max((s && values[s]) || 0, m ? m.damage : 0);
+  function worth(charId, r, values) {
+    const found = K.starterFor(charId, r.move, r.air);
+    const s = r.counter && found === "heavy" ? "crumple" : r.move === "airLight" && !r.air ? "light" : found;
+    return Math.max((s && values[s]) || 0, damageOf(charId, r.move));
+  }
+  // その技だけのダメージ。1ゲージ技は何回も当たるものがあるので、出してみて全部を数える
+  const superDamage = {};
+  function damageOf(charId, move) {
+    if (move !== "super1") return CHARACTERS[charId].moves[move].damage;
+    if (superDamage[charId]) return superDamage[charId];
+    const st = G.createGame(1, [charId, charId], { intro: false, training: true });
+    place(st, "mid", 60);
+    let best = 0;
+    for (let i = 0; i < 260; i++) {
+      G.step(st, [i === 0 ? B.SUPER1 : 0, 0]);
+      best = Math.max(best, st.fighters[1].comboDamage);
+    }
+    return (superDamage[charId] = best);
+  }
+  // 1回の結果の点：当てた分 − 当てられた分（相打ちは、続きが入らないので技のダメージだけ）＋削り＋使ったゲージの差
+  function score(chars, r, values) {
+    const base = r.chip + r.spent * BAR_COST;
+    if (r.by === 2) return base + damageOf(chars[0], r.hit.move) - damageOf(chars[1], r.hurt.move);
+    return base + (r.by === 0 ? worth(chars[0], r.hit, values.me) : r.by === 1 ? -worth(chars[1], r.hurt, values.opp) : 0);
   }
 
   // 混ぜる割合を計算する。rows[i][j]＝攻め i が返し j に対して得る点
@@ -328,7 +361,6 @@
   //   values: { me: 始動ごとのダメージ, opp: 同じく相手 }、gauge: { me, opp }＝1ゲージ技を使えるか
   function study(sit, chars, values, gauge, echo = false) {
     const ch = CHARACTERS[chars[0]];
-    const dch = CHARACTERS[chars[1]];
     const defs = Object.entries(DEFENCES).filter(([, d]) => !d.gauge || gauge.opp);
     const best = new Map(); // 同じ結果になる攻め方は1つにまとめる
     let runs = 0;
@@ -349,7 +381,7 @@
               ok = false;
               break;
             }
-            sum += r.by === 0 ? worth(ch, r, values.me) : r.by === 1 ? -worth(dch, r, values.opp) : r.chip;
+            sum += score(chars, r, values);
             n += 1;
           }
           if (!ok) break;
@@ -373,5 +405,5 @@
     return { value: Math.round(value), plans, answers, defs: defs.map(([id]) => id), runs };
   }
 
-  SF.setplay = { ADVANTAGES, ADV_BY, advantagesOf, GAPS, DEFENCES, WAKE, wakeup, advantage, attacks, duel, solve, study };
+  SF.setplay = { score, ADVANTAGES, ADV_BY, advantagesOf, GAPS, DEFENCES, WAKE, wakeup, advantage, attacks, duel, solve, study };
 })(globalThis);

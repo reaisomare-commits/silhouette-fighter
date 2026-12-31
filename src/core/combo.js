@@ -15,7 +15,7 @@
   const S = C.SCALE;
   const { BUTTON: B } = SF.input;
   const G = SF.game;
-  const { CHARACTERS } = SF.characters;
+  const { CHARACTERS, BATTLE } = SF.characters;
   const HALF = G.GAUGE_FULL / 2;
 
   // ---- 押すもの ----
@@ -40,6 +40,11 @@
   // キャンセル：止まっている間、押した方向を入れ続ける
   for (const [d, dl] of [["", ""], ["f", "（前）"], ["b", "（後ろ）"], ["u", "（上）"], ["d", "（下）"], ["fu", "（前上）"], ["fd", "（前下）"]]) add(`x${d}`, `キャンセル${dl}`, d, B.CANCEL, { hold: SF.characters.BATTLE.cancel.freeze });
 
+  // 浮遊（ゲンマ）：押したあと、次にジャンプ・キャンセル・「浮遊をやめる」を押すまで、空中にいる間ジャンプのキーを押し続ける（heldBy）
+  add("float", "浮遊", "", 0, { float: "stay" });
+  add("floatF", "浮遊（前へ）", "", 0, { float: "forward" });
+  add("floatEnd", "浮遊をやめる", "", 0, { float: "end" });
+
   const GROUND = ["nLight", "nMedium", "nHeavy", "cLight", "cMedium", "cHeavy"];
   const SPECIAL = Object.keys(ACTS).filter((k) => /^s[fdb]?(Light|Medium|Heavy)$/.test(k));
   const AIR_CANCELS = ["x", "xf", "xb", "xu", "xd", "xfu", "xfd"];
@@ -58,13 +63,28 @@
     if (a.dir.includes("u")) v |= B.JUMP;
     return v;
   }
+  // 手順の t フレーム目までに始めた浮遊のために、押し続けているキー。pressing＝ほかの技を押している最中（方向で技が変わるので、前は入れない）
+  function heldBy(steps, t, f, pressing) {
+    if (f.onGround) return 0;
+    for (let i = steps.length - 1; i >= 0; i--) {
+      if (steps[i].t > t) continue;
+      const a = ACTS[steps[i].act];
+      if (a.button === B.JUMP || a.button === B.CANCEL || a.float === "end") return 0;
+      if (a.float) return B.JUMP | (a.float === "forward" && !pressing ? (f.facing === 1 ? B.RIGHT : B.LEFT) : 0);
+    }
+    return 0;
+  }
   const lengthOf = (act) => (ACTS[act].taps ? 3 : ACTS[act].hold || 1);
 
   // ---- 試合の状態のコピー（探す間に何十万回も使うので、必要な所だけ） ----
+  //   中に入れ子で持っているもの（NESTED）は、1つずつコピーする。忘れると、枝分かれした先どうしで状態が混ざる（tools/search-check.js が確かめる）
+  const NESTED = ["glide", "grab", "cancelling", "hold", "warpTo"];
   function cloneFighter(f) {
     const c = { ...f };
-    for (const k of ["glide", "grab", "cancelling", "hold"]) if (f[k]) c[k] = { ...f[k] };
-    if (f.echo) c.echo = { ...f.echo, trail: f.echo.trail.map((t) => ({ ...t })), now: f.echo.now && { ...f.echo.now } };
+    for (const k of NESTED) if (f[k]) c[k] = { ...f[k] };
+    if (f.cancelling && f.cancelling.undo) c.cancelling.undo = { ...f.cancelling.undo };
+    if (f.gates) c.gates = { ...f.gates, queue: f.gates.queue.map((q) => ({ ...q })) };
+    if (f.echo) c.echo = { ...f.echo, trail: f.echo.trail.map(cloneFighter), now: f.echo.now && cloneFighter(f.echo.now) };
     return c;
   }
   function cloneState(s) {
@@ -72,7 +92,7 @@
       ...s,
       rng: { ...s.rng },
       fighters: s.fighters.map(cloneFighter),
-      projectiles: s.projectiles.map((p) => ({ ...p })),
+      projectiles: s.projectiles.map((p) => (p.homing ? { ...p, homing: { ...p.homing } } : { ...p })),
       effects: [], // 描画用なので要らない
       comboInfo: s.comboInfo.map((i) => i && { ...i }),
       round: { ...s.round, wins: s.round.wins.slice() },
@@ -101,6 +121,8 @@
     mediumFar: { label: "中の先端", gap: 112, steps: [{ t: 2, act: "nMedium" }] },
     lowMediumFar: { label: "しゃがみ中の先端", gap: 118, steps: [{ t: 2, act: "cMedium" }] },
     heavyFar: { label: "立ち強の先端", gap: 124, steps: [{ t: 2, act: "nHeavy" }] },
+    stab: { label: "踏雷肘・刻", gap: 100, steps: [{ t: 2, act: "sfLight" }] },
+    launch: { label: "天衝掌・極", gap: 60, steps: [{ t: 2, act: "sdHeavy" }] },
     crumpleFar: { label: "立ち強カウンターの先端", gap: 138, steps: [{ t: 2, act: "nHeavy" }], def: (i) => (i === 4 ? B.HEAVY : 0) },
     any: { label: "大きな隙への反撃（始動は自由）", gap: 62, steps: [] },
   };
@@ -116,6 +138,8 @@
       throw: { label: "ベアハッグ（投げ）", gap: 60, steps: [{ t: 2, act: "throw" }] },
       grab: { label: "岩落とし（コマンド投げ）", gap: 64, steps: [{ t: 2, act: "sMedium" }] },
       stomp: { label: "四股踏み・大（ガード不能）", gap: 90, steps: [{ t: 2, act: "sbHeavy" }] },
+      rush: { label: "ぶちかまし・堅", gap: 100, steps: [{ t: 2, act: "sfHeavy" }] },
+      stompLow: { label: "四股踏み・小", gap: 110, steps: [{ t: 2, act: "sbLight" }] },
       antiAir: { label: "つかみ上げ（投げ対空）", gap: 50, steps: [{ t: 2, act: "sdMedium" }], setup: airborne },
       crumple: { label: "立ち強カウンター", gap: 90, steps: [{ t: 2, act: "nHeavy" }], def: (i) => (i === 4 ? B.HEAVY : 0) },
       lowMedium: { label: "膝払い（しゃがみ中）", gap: 80, steps: [{ t: 2, act: "cMedium" }] },
@@ -134,6 +158,7 @@
       throw: { label: "闇引き（投げ）", gap: 58, steps: [{ t: 2, act: "throw" }] },
       antiAir: { label: "闇柱・速（対空）", gap: 45, steps: [{ t: 2, act: "sdLight" }], setup: airborne, def: (i) => (i === 2 ? B.LIGHT : 0) },
       trap: { label: "呪縛陣・近（縛り）", gap: 70, steps: [{ t: 2, act: "sbLight" }] },
+      bind: { label: "闇柱・極（縛り）", gap: 60, steps: [{ t: 2, act: "sdHeavy" }] },
       crumple: { label: "影の鎌カウンター", gap: 85, steps: [{ t: 2, act: "nHeavy" }], def: (i) => (i === 4 ? B.HEAVY : 0) },
       lowMedium: { label: "足元の門（しゃがみ中）", gap: 80, steps: [{ t: 2, act: "cMedium" }] },
       mediumFar: { label: "影手の先端", gap: 112, steps: [{ t: 2, act: "nMedium" }] },
@@ -142,9 +167,43 @@
       any: { label: "大きな隙への反撃（始動は自由）", gap: 62, steps: [] },
     },
   };
+  // 当てた技 → 始動の名前（ここにない技は、当てても続きがないものとする）。CPU（cpu-play.js）とセットプレイの得点（setplay.js）が使う
+  const MOVE_STARTER = { standLight: "light", crouchLight: "low", standMedium: "medium", crouchMedium: "lowMedium", standHeavy: "heavy", crouchHeavy: "sweep", airHeavy: "jumpin", throw: "throw" };
+  const MOVE_STARTER_BY = {
+    soma: { feintHeavy: "overhead", riseLight: "antiAir", rushLight: "stab", riseHeavy: "launch" },
+    gou4: { grabLight: "grab", grabMedium: "grab", grabHeavy: "grab", stompHeavy: "stomp", liftLight: "antiAir", liftMedium: "antiAir", liftHeavy: "antiAir", rushHeavy: "rush", stompLight: "stompLow" },
+    genma4: { pillarLight: "antiAir", trapLight: "trap", pillarHeavy: "bind" },
+  };
+  // air＝当てる前に、相手が空中にいたか。対空の始動は空中の相手だけ、ほかの始動は地上の相手だけ
+  function starterFor(charId, move, air) {
+    const s = MOVE_STARTER[move] || (MOVE_STARTER_BY[charId] || {})[move];
+    return s && (s === "antiAir") === !!air ? s : null;
+  }
+
+  // 相手の隙 left フレームに間に合って届く、いちばん強い反撃（立ち中・立ち弱）のボタン。なければ 0
+  function punishButton(me, opp, left) {
+    const { moves } = CHARACTERS[me.charId];
+    const dist = Math.abs(me.x - opp.x) / S;
+    for (const [name, button] of [["standMedium", B.MEDIUM], ["standLight", B.LIGHT]]) {
+      const m = moves[name];
+      if (left > m.startup && dist < m.hitbox.x2 + CHARACTERS[opp.charId].width / 2 - 3) return button;
+    }
+    return 0;
+  }
+
   const startersOf = (char) => BY_CHAR[char] || STARTERS;
   const starterOf = (setup) => startersOf(setup.chars[0])[setup.starter];
   const PLACES = { mid: "画面中央", corner: "画面端" };
+
+  // 3ゲージ技を出して、使える状態になるまで進める：影重ね（ソウマ）は影が付いたとき、金剛（ゴウ）・百鬼門（ゲンマ）は暗転が終わって動けるようになったとき
+  function startSuper3(st) {
+    const a = st.fighters[0];
+    a.gauge = 3 * G.GAUGE_FULL;
+    G.step(st, [B.SUPER3, 0]);
+    const on = () => (a.echo ? !!a.echo.now : (a.kongo > 0 || !!a.gates) && G.isFree(a) && st.superFreeze === 0);
+    for (let i = 0; i < 100 && !on(); i++) G.step(st, [0, 0]);
+    if (!on()) throw new Error(`3ゲージ技が始まらない: ${a.charId}`);
+  }
 
   const startGap = (setup) => setup.gap || starterOf(setup).gap; // 始めの距離
   function start(setup) {
@@ -152,13 +211,7 @@
     const st = G.createGame(1, chars, { intro: false, training: true });
     const s = starterOf(setup);
     const [a, d] = st.fighters;
-    if (echo) {
-      // 影重ね（3ゲージ技）を出して、影が付いたところから始める
-      a.gauge = 3 * G.GAUGE_FULL;
-      G.step(st, [B.SUPER3, 0]);
-      // ゴウの金剛は影ではなく、構えが終わって動けるようになるまで
-      for (let i = 0; i < 100 && !(a.echo && a.echo.now) && !(a.kongo > 0 && G.isFree(a) && st.superFreeze === 0); i++) G.step(st, [0, 0]);
-    }
+    if (echo) startSuper3(st);
     const x = place === "corner" ? C.STAGE_WIDTH - C.STAGE_MARGIN - CHARACTERS[chars[1]].width / 2 : 480;
     d.x = Math.round(x * S);
     a.x = Math.round((x - startGap(setup)) * S);
@@ -195,10 +248,14 @@
       else if (f.move && CHARACTERS[f.charId].moves[f.move].jumpCancel) out.push("jumpF", "jumpN");
       if (can(1)) out.push("super1");
       if (can(3)) out.push("super3");
-      if (can(0.5) && (free || f.move || f.grab || f.pose === POSE.THROW)) out.push("x", "xf", "xb");
+      if (can(BATTLE.cancel.cost) && (free || f.move || f.grab || f.pose === POSE.THROW)) out.push("x", "xf", "xb");
     } else {
       if (free || (f.move && f.moveHit)) out.push("nLight", "nMedium", "nHeavy", ...(f.airSpecialUsed ? [] : ["sLight", "sMedium", "sHeavy", "sfLight", "sfMedium", "sfHeavy", "sdLight", "sdMedium", "sdHeavy"]));
-      if (can(0.5) && (free || f.move)) out.push(...AIR_CANCELS);
+      if (can(BATTLE.cancel.cost) && (free || f.move)) out.push(...AIR_CANCELS);
+      if (CHARACTERS[f.charId].float) {
+        if (f.floating) out.push("floatEnd");
+        else if (f.floatLeft > 0 && f.vy >= -2 * S && f.pose !== POSE.LAUNCH) out.push("float", "floatF"); // 頂上の少し前から
+      }
     }
     if (d.pose !== POSE.THROWN || f.grab) out.push("wait2", "wait5", ...(frozen ? [] : ["wait12"]));
     return out;
@@ -229,27 +286,37 @@
     const [f, d] = st.fighters;
     const facing = f.facing;
     let t = node.t;
-    let press = null;
+    // 浮遊のために押し続けているキー
+    const held = (pressing) => heldBy(node.steps, t, f, pressing);
     if (act.startsWith("wait")) {
       let n = Number(act.slice(4)) + st.hitstop;
       for (; n > 0; n--) {
-        const r = advance(st, 0);
+        const r = advance(st, held(false));
         t += 1;
         if (r === "fake" || !hittable(d)) return null;
         if (r === "hit") break;
       }
       return { ...node, st, t, waited: node.waited + 1 };
     }
-    press = { t, act };
+    const steps = [...node.steps, { t, act }];
+    if (ACTS[act].float) {
+      // 浮遊：押し方を変えて1フレーム進めるだけ。続きは次に考える
+      const r = advance(st, heldBy(steps, t, f, false));
+      return r === "fake" || !hittable(d) ? null : { ...node, st, t: t + 1, steps, waited: 0 };
+    }
     const len = lengthOf(act);
+    const { button } = ACTS[act];
+    const cost = button === B.CANCEL ? BATTLE.cancel.cost : button === B.SUPER1 ? 1 : button === B.SUPER3 ? 3 : 0;
     let hit = false;
-    let landed = f.move; // 押したものが出たかどうか
-    let acted = false;
+    let acted = false; // 押したものが本当に出たか（キャンセル・ゲージ技はゲージを払ったか、攻撃は新しい技が始まったか）
     for (let k = 0; k < 90; k++) {
-      const r = advance(st, inputOf(act, k, facing));
+      const was = [f.move, f.moveFrame, f.gauge, f.x];
+      const r = advance(st, inputOf(act, k, facing) | heldBy(steps, t, f, k < len));
       t += 1;
       if (r === "fake") return null;
-      if (f.move !== landed || f.moveFrame <= 1 || f.cancelling || f.action || !f.onGround) acted = true;
+      if (cost) acted = acted || was[2] - f.gauge >= (cost - 0.3) * G.GAUGE_FULL;
+      else if (button && button !== B.JUMP) acted = acted || !!f.grab || (!!f.move && (f.move !== was[0] || f.moveFrame < was[1]));
+      else acted = acted || !!f.action || !f.onGround || (act === "walk" && f.x !== was[3]);
       if (r === "hit") {
         hit = true;
         break;
@@ -257,16 +324,17 @@
       if (d.combo > 0 && !hittable(d)) return null;
       if (k >= len - 1 && k > 0 && ready(st, f)) break;
     }
-    if (!acted && !hit) return null;
+    // 出なかったもの（ゲージが足りない・まだ動けない）は手順に入れない。まだ先行入力に残っているうちに前の弾などが当たったなら、これから出る
+    if (!acted && !(hit && (f.buffer || f.gaugeAct || f.cancelling))) return null;
     if (d.combo === 0) return null;
-    return { st, t, steps: [...node.steps, press], waited: 0 };
+    return { st, t, steps, waited: 0 };
   }
 
   // 同じような場面は1つにまとめるための名前
   function keyOf(node) {
     const [f, d] = node.st.fighters;
     const r = (v, n) => Math.round(v / n);
-    return [f.move, f.moveFrame, f.moveHit ? 1 : 0, r(f.x, 200), r(f.y, 200), r(f.vx, 50), r(f.vy, 50), f.chainLights, f.airLights, f.airSpecialUsed ? 1 : 0, r(f.gauge, 500), f.echo ? 1 : 0, d.pose, d.stun, r(d.x, 200), r(d.y, 200), r(d.vy, 50), d.juggle, d.juggleTime, d.tumbles, d.combo, d.scaleDown, node.st.hitstop, node.st.projectiles.length].join();
+    return [f.move, f.moveFrame, f.moveHit ? 1 : 0, r(f.x, 200), r(f.y, 200), r(f.vx, 50), r(f.vy, 50), f.chainLights, f.airLights, f.airSpecialUsed ? 1 : 0, f.airAttackUsed ? 1 : 0, r(f.reuseCool, 5), r(f.cancelCool, 5), f.cancelCombo ? 1 : 0, f.floating ? 1 : 0, r(f.floatLeft, 5), r(f.gauge, 500), f.echo ? 1 : 0, f.buffer, d.hold ? r(d.hold.left, 3) : 0, d.pose, d.stun, r(d.x, 200), r(d.y, 200), r(d.vy, 50), d.juggle, d.juggleTime, d.tumbles, d.combo, d.scaleDown, node.st.hitstop, ...node.st.projectiles.map((p) => `${p.move}:${r(p.x, 1000)}:${r(p.y, 1000)}:${p.hitsLeft}`)].join();
   }
 
   const rateNext = (d) => G.comboRate(d.combo + 1, d.scaleDown);
@@ -328,7 +396,7 @@
           if (seen.has(k)) continue;
           seen.add(k);
           m.score = by === "hits" ? d.combo * 1000 + d.comboDamage : d.comboDamage + rateNext(d) * 1.2;
-          const b = [Math.floor(f.gauge / HALF), d.pose, f.onGround ? 1 : 0, d.tumbles > 1 ? 1 : 0, f.echo ? 1 : 0].join();
+          const b = [Math.floor(f.gauge / (BATTLE.cancel.cost * G.GAUGE_FULL)), f.floating ? 1 : 0, d.pose, f.onGround ? 1 : 0, d.tumbles > 1 ? 1 : 0, f.echo ? 1 : 0].join();
           if (!buckets.has(b)) buckets.set(b, []);
           buckets.get(b).push(m);
         }
@@ -361,7 +429,9 @@
       if (memo && k === 0) memo[i] = f.facing;
       v |= inputOf(steps[i].act, k, (memo && memo[i]) || f.facing);
     }
-    return v;
+    // 技を押している最中（1フレームでも）は、浮遊の前は入れない
+    const pressing = steps.some((s) => t >= s.t && t < s.t + lengthOf(s.act) && !ACTS[s.act].float);
+    return v | heldBy(steps, t, f, pressing);
   }
 
   // ---- 確かめる ----
@@ -513,10 +583,11 @@
       risk: at < 0 ? -1 : at - from,
       wait,
       reach: Math.round(reach),
-      ...(setup.starter === "jumpin" ? { land: base.land } : {}),
+      // 着地する前に押すもの（浮遊・空中の技）があるときは、着地に合わせてずらせないので付けない
+      ...(setup.starter === "jumpin" && steps.slice(from).every((x) => x.t - base.hit >= base.land) ? { land: base.land } : {}),
       steps: steps.slice(from).map((s) => [Math.max(0, s.t - base.hit), s.act, base.count[s.t] || 0]),
     };
   }
 
-  SF.combo = { ACTS, STARTERS, BY_CHAR, startersOf, starterOf, PLACES, DEFENCES, search, replay, verify, trim, windows, names, start, cloneState, compile, inputOf, lengthOf, inputAt, nameOf };
+  SF.combo = { ACTS, starterFor, punishButton, startSuper3, search, expand, choices, STARTERS, BY_CHAR, startersOf, starterOf, PLACES, DEFENCES, replay, verify, trim, windows, names, start, cloneState, compile, inputOf, lengthOf, inputAt, nameOf };
 })(globalThis);

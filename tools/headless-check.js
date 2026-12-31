@@ -4454,8 +4454,8 @@ require("../src/core/autobattle.js");
   // 相手の種類：見た回数が少ないうちは決めず、どこでも跳ぶ人は「跳んでばかり」と読む
   const all = (n) => H.SCENES.map(() => H.DEEDS.map((_, d) => (d === jump ? n : 0)));
   assert.deepStrictEqual([H.styleOf(H.createTable(), rate), H.styleOf(all(0.5), rate), H.styleOf(all(5), rate)], ["", "", "jump"]);
-  // どの種類にも、専門のモデルが入っている
-  for (const c of ["soma", "gou4", "genma4"]) for (const x of H.STYLES) assert.ok(SF.ai.modelOf(c, x.id), `${c} の「${x.label}」用のモデルがない`);
+  // どのキャラにもモデルが入っている。専門のモデルは、ゲームでは使わない（ver 0.17.4）
+  for (const c of ["soma", "gou4", "genma4"]) assert.ok(SF.ai.modelOf(c), `${c} のモデルがない`);
 
   // 強さ「癖読み」：同じ種なら同じ試合で、渡した記録に書き足していき、「つよい」に勝ち越す
   const run = (seed, side) => {

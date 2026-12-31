@@ -486,7 +486,7 @@
     const me = state.fighters[index];
     const opp = state.fighters[1 - index];
     if (lv.model && SF.ai && SF.ai.ready(me.charId, opp.charId)) {
-      cpu.ai ||= SF.ai.createAi(SF.ai.modelOf(me.charId), cpu.seed, { table: cpu.table, book: (style) => SF.ai.modelOf(me.charId, style) });
+      cpu.ai ||= SF.ai.createAi(SF.ai.modelOf(me.charId), cpu.seed, { table: cpu.table });
       return SF.ai.input(cpu.ai, state, index);
     }
     observe(cpu, state, index);

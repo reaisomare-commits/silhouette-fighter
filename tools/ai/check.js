@@ -59,3 +59,14 @@ for (let k = 0; k < 20; k++) {
   a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-4, `速い計算の答えが違う ${v} ${b[i]}`));
 }
 console.log(`OK: 学習AI（見るもの ${AI.OBS}個・行動 ${AI.N}種類。同じ種なら同じ試合、できる行動だけを選ぶ、相手は${AI.SEE}フレーム遅れて見える）`);
+
+// 4. 合格判定（gate.js）：どの相手にも弱くならず、全体で強くなったときだけ合格
+{
+  const { judge } = require("./gate.js");
+  const row = (m) => Array.from({ length: 200 }, (_, i) => m + (i % 2 ? 0.1 : -0.1));
+  assert.ok(judge({ a: row(0.05), b: row(0) }).ok);
+  assert.ok(!judge({ a: row(0), b: row(0) }).ok, "変わらないのに合格した");
+  assert.deepStrictEqual(judge({ a: row(0.2), b: row(-0.05) }).worse, ["b"]);
+  assert.ok(!judge({ a: row(0.2), b: row(-0.05) }).ok, "弱くなった相手がいるのに合格した");
+  console.log("OK: 合格判定（同じ・一部で弱くなった は不合格、強くなったら合格）");
+}

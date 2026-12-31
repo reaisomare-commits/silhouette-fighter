@@ -72,24 +72,44 @@ if (!isMainThread) {
   const out = args.find((a) => a.endsWith(".json") && args[args.indexOf(a) - 1] !== "--from");
   const from = opt("--from");
   // CPU が使うデータ：[始動][場所][ゲージ] に、簡単なもの（easy）と難しいもの（good）
+  // 前のデータにもっと強いものがあり、今の数字でも確かめ（verify）と幅の条件に通るなら、それを残す（探し方を変えると、少しだけ見のがすことがあるため）
+  const keepOld = (setup, kind, found) => {
+    const old = ((((((globalThis.SF.comboData || {})[char] || {})[setup.starter] || {})[setup.place] || {})[setup.echo ? "echo" : setup.gauge / FULL]) || {})[kind];
+    if (!old || (found && found.damage >= old.damage)) return found;
+    const first = K.starterOf(setup).steps;
+    let hit = -1;
+    K.replay(setup, first, { watch: (st, t) => hit < 0 && st.fighters[1].combo > 0 && (hit = t + 1) });
+    const steps = [...first, ...old.steps.map(([t, act]) => ({ t: hit + t, act }))];
+    const v = K.verify(setup, { steps, damage: old.damage, hits: old.hits });
+    const rule = kind === "easy" ? EASY : GOOD;
+    if (!v || steps.length > rule.inputs || minWindow(K.windows(setup, v)) < rule.window) return found;
+    kept += 1;
+    return v;
+  };
+  let kept = 0;
   const writeData = (list) => {
     const data = {};
+    require("../src/core/combo-data.js");
     for (const r of list) {
       if (r.starter === "any") continue;
       const setup = { chars: [char, char], starter: r.starter, place: r.place, gauge: r.bars === "echo" ? 0 : r.bars * FULL, echo: r.bars === "echo" };
       const at = ((((data[r.starter] ||= {})[r.place] ||= {})[r.bars] ||= {}));
+      for (const k of ["easy", "good"]) r[k] = keepOld(setup, k, r[k]);
       for (const k of ["easy", "good"]) if (r[k] && r[k].hits > 1) at[k] = { damage: r[k].damage, hits: r[k].hits, spent: r[k].spent, ...K.compile(setup, r[k].steps) };
     }
     const file = path.join(__dirname, "../src/core/combo-data.js");
-    const size = require("./data-file.js").writeCharData(file, `CPU が使う連続技（tools/find-combos.js --data が作る。手で直さない）。${char} は ver ${globalThis.SF.constants.VERSION} の数字で探したもの`, "comboData", char, data);
+    const size = require("./data-file.js").writeCharData(file, `CPU が使う連続技（tools/find-combos.js --data が作る。手で直さない）`, "comboData", char, data, globalThis.SF.constants.VERSION);
+    console.log(`前のデータから残したもの ${kept}通り`);
     console.log(`${file} の ${char} を書いた（全体 ${(size / 1024).toFixed(0)}KB）`);
   };
   if (from) {
     writeData(from.split(",").flatMap((f) => JSON.parse(fs.readFileSync(f, "utf8")).results));
     process.exit(0);
   }
+  // 百鬼門（ゲンマ）は門の場所が毎回違い、そのとおりにはつながらないので調べない
+  const boost = !globalThis.SF.characters.CHARACTERS[char].moves.super3.gates;
   const jobs = [];
-  for (const starter of Object.keys(K.startersOf(char))) for (const place of Object.keys(K.PLACES)) for (const bars of loops ? [0, 3, "echo"] : [0, 1, 2, 3, "echo"]) if ((!only || only.split(",").includes(starter)) && (!gauge || gauge.split(",").includes(String(bars)))) jobs.push({ starter, place, bars });
+  for (const starter of Object.keys(K.startersOf(char))) for (const place of Object.keys(K.PLACES)) for (const bars of [...(loops ? [0, 3] : [0, 1, 2, 3]), ...(boost ? ["echo"] : [])]) if ((!only || only.split(",").includes(starter)) && (!gauge || gauge.split(",").includes(String(bars)))) jobs.push({ starter, place, bars });
   const results = new Array(jobs.length);
   const t0 = Date.now();
   let next = 0;

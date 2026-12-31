@@ -41,7 +41,8 @@ if (!isMainThread) {
       for (const id of P.GAPS) jobs.push({ kind: "wake", id, where, bars, echo: false });
       for (const id of Object.keys(P.advantagesOf(char))) jobs.push({ kind: "adv", id, where, bars, echo: false });
     }
-    for (const id of P.GAPS) jobs.push({ kind: "wake", id, where, bars: 0, echo: true });
+    // 百鬼門（ゲンマ）は門の場所が毎回違うので調べない
+    if (!SF.characters.CHARACTERS[char].moves.super3.gates) for (const id of P.GAPS) jobs.push({ kind: "wake", id, where, bars: 0, echo: true });
   }
   const results = [];
   const t0 = Date.now();
@@ -64,7 +65,7 @@ if (!isMainThread) {
     if (out) fs.writeFileSync(out, JSON.stringify({ version: SF.constants.VERSION, char, results }, null, 1));
     if (args.includes("--dry")) return;
     const file = path.join(__dirname, "../src/core/setplay-data.js");
-    const size = require("./data-file.js").writeCharData(file, `CPU が使うセットプレイ（tools/find-setplays.js が作る。手で直さない）。${char} は ver ${SF.constants.VERSION} の数字で探したもの`, "setplayData", char, data);
+    const size = require("./data-file.js").writeCharData(file, `CPU が使うセットプレイ（tools/find-setplays.js が作る。手で直さない）`, "setplayData", char, data, SF.constants.VERSION);
     console.log(`${file} の ${char} を書いた（全体 ${(size / 1024).toFixed(0)}KB）`);
   };
   for (let i = 0; i < Math.min(os.cpus().length, jobs.length); i++) {

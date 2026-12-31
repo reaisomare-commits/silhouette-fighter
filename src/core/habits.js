@@ -145,7 +145,7 @@
     out[at + scene] = 1;
   }
 
-  // 相手の種類。種類ごとに、その相手に強いモデルがある（ai.js の「専門のモデル」）。ほかの動きの癖には、専門のモデルはない
+  // 相手の種類。試合のあとの「読まれている癖」の表示と、学習の道具の専門のモデル（ai.js の opts.book）が使う
   const STYLES = [
     { id: "guard", label: "守ってばかり", deeds: [D.stand, D.crouch] },
     { id: "jump", label: "跳んでばかり", deeds: [D.jump] },
