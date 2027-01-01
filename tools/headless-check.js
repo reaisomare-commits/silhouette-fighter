@@ -1472,6 +1472,7 @@ function combo(att, def, first, steps, gap = 60, guard = 0) {
 // 連続技・セットプレイのデータは、ver 0.16.0 の数字で探したもの（tools/fixtures）を使う。確認版の数字で探し直した src/core のものは tools/tuning-check.js で確かめる
 for (const f of ["combo", "fixtures/combo-data-0.16.0", "fixtures/setplay-data-0.16.0", "cpu-play", "setplay"]) require(f.startsWith("fixtures/") ? `./${f}.js` : `../src/core/${f}.js`);
 require("../src/core/cpu.js");
+for (const lv of globalThis.SF.cpu.LEVELS) if (lv.reaction === 15) lv.reaction = 10; // ver 0.17.6 の反応の速さも、ここでは前に戻す（強い・弱いや使う技の確かめが、少ない試合数で見るため）
 require("../src/core/learn.js");
 require("../src/core/learn-train.js");
 require("../src/core/learned-data.js");

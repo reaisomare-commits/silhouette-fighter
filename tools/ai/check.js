@@ -34,7 +34,7 @@ assert.strictEqual(run(1).hash, first.hash);
 const used = new Set([1, 2, 3, 4, 5, 6].flatMap((s) => [...run(s).used]));
 assert.deepStrictEqual(AI.ACTIONS.filter((_, i) => !used.has(i)).map((a) => a.id), [], "一度も選べない行動がある");
 
-// 2. 相手の様子は遅れて見える：相手が弱を出しても、10フレームは見るものが変わらず、技の種類は15フレームでわかる
+// 2. 相手の様子は遅れて見える：相手が弱を出しても、15フレームは見るものが変わらず、技の種類も同じ（SEE と SEE_MOVE）
 const watch = (press) => {
   const st = SF.game.createGame(1, ["soma", "soma"], { intro: false });
   st.fighters[0].x = 30000;
@@ -50,6 +50,31 @@ const watch = (press) => {
 const [calm, hit] = [watch(false), watch(true)];
 const diff = calm.map(([t, a], i) => [t, a.some((v, j) => v !== hit[i][1][j])]).find(([, d]) => d);
 assert.ok(diff && diff[0] >= 21 + AI.SEE && diff[0] <= 21 + AI.SEE + AI.HOLD, `相手の動きが見えるのが早すぎるか遅すぎる ${diff}`);
+// 2-2. 飛び道具・体力・ゲージ・相手の場面も、同じだけ遅れて見える（ver 0.17.6。前は遅れなしだった）
+for (const [name, change] of Object.entries({
+  飛び道具: (st) => st.projectiles.push({ owner: 1, x: 45000, y: st.fighters[1].y - 8000, vx: 0, vy: 0, move: "shotLight", charId: "soma" }),
+  体力: (st) => (st.fighters[1].health -= 200),
+  ゲージ: (st) => (st.fighters[1].gauge = 25000),
+  長く続く技: (st) => (st.fighters[1].kongo = 300),
+})) {
+  // 試合は進めず、見るものだけを比べる
+  const look = (on) => {
+    const st = SF.game.createGame(1, ["soma", "soma"], { intro: false });
+    const zero = AI.modelFrom([AI.OBS + AI.HABITS, AI.N], new Float32Array((AI.OBS + AI.HABITS + 1) * AI.N));
+    const ai = AI.createAi(zero, 1, { rate: SF.aiData.rate });
+    const got = [];
+    ai.onDecide = () => got.push([st.frame, Array.from(ai.obs)]);
+    for (let i = 0; i < 60; i++) {
+      if (on && i === 20) change(st);
+      AI.input(ai, st, 0);
+      st.frame += 1;
+    }
+    return got;
+  };
+  const [a, b] = [look(false), look(true)];
+  const first = a.map(([t, v], i) => [t, v.some((x, j) => x !== b[i][1][j])]).find(([, d]) => d);
+  assert.ok(first && first[0] >= 20 + AI.SEE && first[0] <= 20 + AI.SEE + AI.HOLD, `${name}が見えるのが早すぎるか遅すぎる ${first}`);
+}
 // 3. 学習の道具が使う速い計算（forward.js）は、ゲームの中の計算と同じ答えになる
 const quick = require("./forward.js")({ ...model });
 for (let k = 0; k < 20; k++) {
